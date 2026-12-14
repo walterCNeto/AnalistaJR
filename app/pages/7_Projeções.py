@@ -1,20 +1,20 @@
 """Projeções: quem ganha, tabela do futuro, se o modelo acerta e força dos times."""
 
 import json
+import sys
+from pathlib import Path
 
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-import streamlit as st
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from analistajr.collectors.base import ErroColeta
-from analistajr.config import caminhos_padrao
-from analistajr.consultas import legenda_coleta
-from analistajr.graficos import formatar, grafico_de_calibragem, matriz_de_placares
-from analistajr.modelos import base, escolhas, oficial, treino, validacao
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
 
-st.set_page_config(page_title="AnalistaJR · Projeções", page_icon="🔮", layout="wide")
-
+import comum  # noqa: E402
+from analistajr.consultas import consultar, legenda_coleta  # noqa: E402
+from analistajr.graficos import formatar, grafico_de_calibragem, matriz_de_placares  # noqa: E402
+from analistajr.modelos import escolhas, treino, validacao  # noqa: E402
+from comum import mostrar, porcento  # noqa: E402
 
 NOMES_DOS_MODELOS = {"elo": "Elo", "dixon_coles": "modelo de gols (Dixon-Coles)",
                      "ensemble": "média de Elo e Dixon-Coles"}
@@ -34,36 +34,15 @@ def frase_da_diferenca(c: dict) -> str:
     )
 
 
-def porcento(valor: float) -> str:
-    return f"{100 * valor:.1f}%".replace(".", ",")
+def carregar(nome_do_modelo: str) -> dict | None:
+    linhas = consultar("SELECT conteudo FROM modelos WHERE nome = ?", [nome_do_modelo])
+    return None if linhas.empty else json.loads(linhas["conteudo"][0])
 
 
-@st.cache_data(show_spinner="Lendo os jogos...")
-def carregar_jogos(versao: float) -> pd.DataFrame:
-    return base.carregar()[0]
-
-
-@st.cache_data(show_spinner="Simulando 10.000 campeonatos...")
-def simular(versao: float, temporada: int, rodada: int, resumo: dict) -> pd.DataFrame:
-    return treino.simular_tabela(
-        carregar_jogos(versao), resumo, temporada, rodada, oficial.ajustes_salvos(temporada)
-    )
-
-
-st.title("🔮 Projeções do Brasileirão")
-caminhos = caminhos_padrao()
-try:
-    modelo = treino.carregar(caminhos)
-    if "elo_simulacao" not in modelo:
-        raise ErroColeta("O modelo foi treinado por uma versão antiga. Treine de novo.")
-except ErroColeta as erro:
-    st.info(str(erro))
-    st.code(
-        "python -m analistajr coletar historico\n"
-        "python -m analistajr entidades\n"
-        "python -m analistajr modelo treinar\n"
-        "python -m analistajr modelo backtest"
-    )
+comum.iniciar("Projeções", "🔮")
+modelo = carregar("modelo")
+if modelo is None:
+    comum.sem_dados()
     st.stop()
 
 times = modelo["times"]
@@ -116,19 +95,18 @@ with jogo:
                 columns=["Placar", "Chance"],
             ),
             hide_index=True,
+            width="stretch",
         )
-        figura = matriz_de_placares(matriz, nome(casa), nome(fora))
-        direita.pyplot(figura, width="content")
-        plt.close(figura)
+        with direita:
+            mostrar(matriz_de_placares(matriz, nome(casa), nome(fora)))
 
 with tabela:
-    if not caminhos.banco.exists():
-        st.info("Sem banco de dados.")
+    temporada = modelo["temporada"]
+    rodadas = consultar("SELECT DISTINCT rodada FROM simulacoes ORDER BY rodada")["rodada"]
+    if rodadas.empty:
+        comum.sem_dados()
     else:
-        versao = caminhos.banco.stat().st_mtime
-        temporada = modelo["temporada"]
-        jogos = carregar_jogos(versao)
-        ultima = int(jogos.loc[jogos["temporada"] == temporada, "rodada"].max())
+        ultima = int(rodadas.max())
         rodada = st.slider(
             f"Campeonato de {temporada}: parar o tempo depois da rodada", 0, ultima, min(19, ultima)
         )
@@ -136,21 +114,24 @@ with tabela:
             "O computador finge que só conhece os jogos até essa rodada e joga o resto do "
             "campeonato 10.000 vezes."
         )
-        previsao = simular(versao, temporada, rodada, modelo)
-        mostrar = pd.DataFrame(
+        previsao = consultar(
+            "SELECT * FROM simulacoes WHERE rodada = ? ORDER BY pontos_esperados DESC, titulo DESC",
+            [rodada],
+        )
+        saida = pd.DataFrame(
             {
                 "Time": previsao["nome"],
-                "Pontos na hora": previsao["pontos"],
-                "Jogos": previsao["jogos"],
                 "Campeão": previsao["titulo"].map(porcento),
+                "Rebaixado": previsao["rebaixamento"].map(porcento),
                 "Libertadores (G4)": previsao["g4"].map(porcento),
                 "Libertadores (G6)": previsao["g6"].map(porcento),
                 "Sul-Americana (7º a 12º)": previsao["sul_americana"].map(porcento),
-                "Rebaixado": previsao["rebaixamento"].map(porcento),
+                "Pontos na hora": previsao["pontos"],
+                "Jogos": previsao["jogos"],
                 "Pontos no fim (média)": previsao["pontos_esperados"].map(lambda v: formatar(float(v))),
             }
         )
-        st.dataframe(mostrar, hide_index=True, height=740)
+        comum.tabela(saida, ["Time", "Campeão", "Rebaixado"], "colunas_simulacao")
         st.caption(
             "As vagas reais podem mudar quando o campeão de uma copa já está no G6. "
             + (
@@ -163,19 +144,17 @@ with tabela:
         )
 
 with acerta:
-    arquivo = caminhos.modelos / "backtest.json"
-    if not arquivo.exists():
-        st.info("Ainda não há prova do modelo. Rode:")
-        st.code("python -m analistajr modelo backtest")
+    resultado = carregar("backtest")
+    if resultado is None:
+        comum.sem_dados()
     else:
-        resultado = json.loads(arquivo.read_text(encoding="utf-8"))
         st.write(
             f"Para testar, o modelo previu os jogos de {', '.join(map(str, resultado['temporadas']))} "
             "sem espiar o futuro. Ele é comparado com dois palpiteiros simples: um que sempre dá "
             "as mesmas chances (as médias do passado) e um que sempre diz que o time da casa vence."
         )
         total = [m for m in resultado["metricas"] if m["temporada"] == "todas"]
-        st.dataframe(
+        comum.tabela(
             pd.DataFrame(
                 {
                     "Quem palpitou": [validacao.MODELOS[m["modelo"]] for m in total],
@@ -188,7 +167,8 @@ with acerta:
                     "Acertou o resultado": [porcento(m["acerto"]) for m in total],
                 }
             ),
-            hide_index=True,
+            ["Quem palpitou", "Log loss", "Acertou o resultado"],
+            "colunas_backtest",
         )
         st.markdown(
             "- **Log loss:** o castigo por dar pouca chance ao que aconteceu (menor é melhor).\n"
@@ -211,8 +191,7 @@ with acerta:
                 if m != ("dixon_coles" if escolhas.MANDO_POR_CLUBE else "dixon_coles_clube")
             }
         )
-        st.pyplot(figura)
-        plt.close(figura)
+        mostrar(figura)
         st.caption(
             "Bolinha em cima da linha tracejada = o modelo disse a verdade. O risco vertical "
             "mostra a dúvida: quanto menos jogos, maior ele é."
@@ -233,8 +212,9 @@ with forca:
             }
         ),
         hide_index=True,
+        width="stretch",
     )
-    historico = pd.read_parquet(caminhos.modelos / "elo_historico.parquet")
+    historico = consultar("SELECT data, id_clube AS time, nota FROM elo ORDER BY data")
     escolhido = st.selectbox("Ver a história de um time", em_ordem, format_func=nome)
     do_time = historico[historico["time"] == escolhido]
     st.line_chart(do_time, x="data", y="nota", x_label="Data", y_label="Elo")

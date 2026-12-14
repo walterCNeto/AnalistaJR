@@ -1,0 +1,424 @@
+{
+ "gerado_em": "2026-12-14T00:20:46",
+ "fontes": {
+  "cartola": {
+   "coletado_em": "2026-12-13"
+  },
+  "football_data": {
+   "coletado_em": "2026-12-13"
+  },
+  "footballcsv": {
+   "coletado_em": "2026-12-13"
+  },
+  "metrica": {
+   "coletado_em": "2026-12-13"
+  },
+  "openfootball": {
+   "coletado_em": "2026-12-13"
+  },
+  "skillcorner": {
+   "coletado_em": "2026-12-13"
+  },
+  "statsbomb": {
+   "coletado_em": "2026-12-13"
+  },
+  "transfermarkt": {
+   "coletado_em": "2026-12-13",
+   "referencia": "2026-09-05"
+  },
+  "wikidata": {
+   "coletado_em": "2026-12-13"
+  }
+ },
+ "numeros": {
+  "clubes_wikidata": 57
+ },
+ "arquivos": [
+  {
+   "arquivo": "clubes.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "cartola": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "footballcsv": {
+     "coletado_em": "2026-12-13"
+    },
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 65,
+   "bytes": 2623,
+   "sha256": "0f540db9eae8537d7c5e29c923b3837315357703da96e9485fda7f209dffdaf6"
+  },
+  {
+   "arquivo": "selecoes.parquet",
+   "fontes": {
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 54,
+   "bytes": 3840,
+   "sha256": "154cb47adb70eda5ba12d3e01db79e5a36e42e72b2f24e8c21f404f1c921e44b"
+  },
+  {
+   "arquivo": "jogadores.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "cartola": {
+     "coletado_em": "2026-12-13"
+    },
+    "skillcorner": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 4345,
+   "bytes": 192093,
+   "sha256": "5845e1dbe20d9b4b2e16dbef01bc7a0ef4dc4c9416de0c46bb19eb68f361b275"
+  },
+  {
+   "arquivo": "elencos.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "cartola": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 6233,
+   "bytes": 45124,
+   "sha256": "d7d954066f13c7f7ce97f9ea75d6181a71aab78a81556a578737c8240c5e463d"
+  },
+  {
+   "arquivo": "tecnicos.parquet",
+   "fontes": {
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 1066,
+   "bytes": 26639,
+   "sha256": "0b6e08e978e7e7ab058d6f854daf66484453176fc3dd68da5259a8719e2d5155"
+  },
+  {
+   "arquivo": "arbitros.parquet",
+   "fontes": {
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 362,
+   "bytes": 11636,
+   "sha256": "e180836ac8da5eb1792a7bef1e04344489ec84ecb26142c2bea6972a2c504f53"
+  },
+  {
+   "arquivo": "dirigentes.parquet",
+   "fontes": {
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 6,
+   "bytes": 2647,
+   "sha256": "1b42eb07082b9ca5992c491e98cf94d13f0188b139b6c0494347f8ecd094a50e"
+  },
+  {
+   "arquivo": "busca.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "cartola": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 5360,
+   "bytes": 178527,
+   "sha256": "ec93260ab5c9898b84840ba1f274592adccd065305010e4c4c39d1ee555a8cc5"
+  },
+  {
+   "arquivo": "resultados.parquet",
+   "fontes": {
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "footballcsv": {
+     "coletado_em": "2026-12-13"
+    },
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 9714,
+   "bytes": 58733,
+   "sha256": "ea68a97ee55f7390f4fb6616c0f4c7dd357c607e4220165ec5c7f51dcd1fc4ea"
+  },
+  {
+   "arquivo": "partidas.parquet",
+   "fontes": {
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    },
+    "skillcorner": {
+     "coletado_em": "2026-12-13"
+    },
+    "metrica": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 68,
+   "bytes": 6405,
+   "sha256": "9983762474e78b765fa992bfa824a13567b374ef0bc472c8b4c2a11546db32b0"
+  },
+  {
+   "arquivo": "eventos.parquet",
+   "fontes": {
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 233099,
+   "bytes": 2316483,
+   "sha256": "46a441e5f414ba45e18c39161919d7016588e125df2e1acb066420038f86773e"
+  },
+  {
+   "arquivo": "eventos_jogador.parquet",
+   "fontes": {
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 1996,
+   "bytes": 37394,
+   "sha256": "ba2ece30791137b2622e69a6fb543ccc664e3bc9d54ea7a6e5891e3410c83c57"
+  },
+  {
+   "arquivo": "escalacoes.parquet",
+   "fontes": {
+    "statsbomb": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 3244,
+   "bytes": 25461,
+   "sha256": "56ad89501a86a82241187669f602c153833e6a59e0d265afba089a1b661eb478"
+  },
+  {
+   "arquivo": "cartola.parquet",
+   "fontes": {
+    "cartola": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 11230,
+   "bytes": 55147,
+   "sha256": "4b8f06af07f7f5490f249b3b3d6e36d192aa820a8dbd6cb7bf4c7e01778b395b"
+  },
+  {
+   "arquivo": "fisico.parquet",
+   "fontes": {
+    "skillcorner": {
+     "coletado_em": "2026-12-13"
+    },
+    "metrica": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 118,
+   "bytes": 16556,
+   "sha256": "88409dd4e81cc6d88daff4bca885ffc7cd3d2807cfacf8865087adcd3c70eee6"
+  },
+  {
+   "arquivo": "mapa_calor.parquet",
+   "fontes": {
+    "skillcorner": {
+     "coletado_em": "2026-12-13"
+    },
+    "metrica": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 21589,
+   "bytes": 112088,
+   "sha256": "112f0a948f1c0e5722060f585ea5608f608e333b68f95db2b81582f283c1185d"
+  },
+  {
+   "arquivo": "valores.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 61661,
+   "bytes": 234317,
+   "sha256": "e413247008db3267808213e2e04dd948ca2644ae9106ecdd50d51a83a294a1ea"
+  },
+  {
+   "arquivo": "transferencias.parquet",
+   "fontes": {
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    },
+    "wikidata": {
+     "coletado_em": "2026-12-13"
+    }
+   },
+   "linhas": 25526,
+   "bytes": 310608,
+   "sha256": "6d231d548005c8d7fc4e10abf04b3d8bb7af7ab1d1d61b2b8af71ac170653b87"
+  },
+  {
+   "arquivo": "elo.parquet",
+   "fontes": {
+    "footballcsv": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 19088,
+   "bytes": 218045,
+   "sha256": "42270c2d017cbccaaf77397d301cffa30fdfddd9c94a6ab0b00a4e90c3bb8d1f"
+  },
+  {
+   "arquivo": "simulacoes.parquet",
+   "fontes": {
+    "footballcsv": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 780,
+   "bytes": 30337,
+   "sha256": "b10236e8f5c0ff7f29cebc44f51a802bc170191252f361c3965628451c6e3bc4"
+  },
+  {
+   "arquivo": "modelos.parquet",
+   "fontes": {
+    "footballcsv": {
+     "coletado_em": "2026-12-13"
+    },
+    "openfootball": {
+     "coletado_em": "2026-12-13"
+    },
+    "football_data": {
+     "coletado_em": "2026-12-13"
+    },
+    "transfermarkt": {
+     "coletado_em": "2026-12-13",
+     "referencia": "2026-09-05"
+    }
+   },
+   "linhas": 2,
+   "bytes": 12297,
+   "sha256": "56c44befa7c934667a29d1106776f70fd88591bfa388ca57d38379b308c36790"
+  },
+  {
+   "arquivo": "cobertura.parquet",
+   "fontes": {},
+   "linhas": 20,
+   "bytes": 2007,
+   "sha256": "5f825fbc03bfc8d24d95c98c76763ccbd30ab5624e7320b7d0266ef2b481faf8"
+  }
+ ]
+}

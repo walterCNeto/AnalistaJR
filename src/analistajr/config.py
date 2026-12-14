@@ -43,6 +43,11 @@ class Caminhos:
         return self.dados / "modelos"
 
     @property
+    def gold(self) -> Path:
+        """Só o que o app consome (recriado por `publicar`; vai para o git)."""
+        return self.dados / "gold"
+
+    @property
     def relatorios(self) -> Path:
         """Relatórios em texto, ao lado da pasta de dados (vão para o git)."""
         return self.dados.parent / "reports"

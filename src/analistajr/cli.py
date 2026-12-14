@@ -1,9 +1,9 @@
-"""Linha de comando: python -m analistajr coletar <fonte> | fisico | modelo | entidades | warehouse."""
+"""Linha de comando: python -m analistajr coletar <fonte> | fisico | modelo | entidades | warehouse | publicar."""
 
 import argparse
 import sys
 
-from analistajr import entidades, fisico, warehouse
+from analistajr import entidades, fisico, publicar, warehouse
 from analistajr.collectors import (
     CartolaCollector,
     ErroColeta,
@@ -66,6 +66,7 @@ def criar_parser() -> argparse.ArgumentParser:
         help="simular: padrão é a mais recente; backtest: só calcula e grava a simulação dela",
     )
 
+    comandos.add_parser("publicar", help="gera data/gold, a única pasta que o app lê")
     comandos.add_parser("entidades", help="cruza clubes e jogadores entre as fontes")
     comandos.add_parser("warehouse", help="recria as tabelas no DuckDB")
     return parser
@@ -173,6 +174,14 @@ def imprimir_simulacao(tabela) -> None:
               + "".join(f"{formatar(float(linha[c])):>10}" for c, _ in colunas))
 
 
+def imprimir_publicacao(manifesto: dict) -> None:
+    for arquivo in manifesto["arquivos"]:
+        print(f"  {arquivo['arquivo']:<26}{arquivo['linhas']:>10} linhas"
+              f"{arquivo['bytes'] / publicar.MB:>10.3f} MB")
+    print(f"Total: {manifesto['total_bytes'] / publicar.MB:.3f} MB "
+          f"(limite {publicar.LIMITE_TOTAL / publicar.MB:.3f} MB)")
+
+
 def executar_modelo(args: argparse.Namespace) -> None:
     if args.acao == "simular" and args.rodada is None:
         raise ErroColeta("Para simular, informe --rodada N (0 = antes da primeira rodada).")
@@ -237,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
             imprimir_fisico(fisico.processar_partida(args.partida, fonte=args.fonte)[0])
         elif args.comando == "modelo":
             executar_modelo(args)
+            return 0
+        elif args.comando == "publicar":
+            imprimir_publicacao(publicar.publicar())
             return 0
         elif args.comando == "entidades":
             imprimir_entidades(entidades.executar())

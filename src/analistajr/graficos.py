@@ -137,3 +137,94 @@ def matriz_de_placares(matriz: np.ndarray, casa: str, fora: str, maximo: int = 5
     eixo.xaxis.tick_top()
     figura.tight_layout()
     return figura
+
+
+# ------------------------------------------------ eventos (coordenadas da StatsBomb, 120 x 80)
+
+
+def mapa_de_chutes(chutes: pd.DataFrame):
+    """Metade do campo de ataque. Tamanho da bolinha = xG; estrela = gol."""
+    campo = VerticalPitch(pitch_type="statsbomb", half=True, line_color="#888888")
+    figura, eixo = campo.draw(figsize=(6, 5))
+    gol = chutes["resultado"] == "Gol"
+    for grupo, marcador, cor, rotulo in (
+        (chutes[~gol], "o", COR_CERTO, "Não foi gol"),
+        (chutes[gol], "*", COR_ERRADO, "Gol"),
+    ):
+        if grupo.empty:
+            continue
+        campo.scatter(
+            grupo["x"], grupo["y"], ax=eixo, marker=marcador, color=cor, alpha=0.75,
+            s=40 + 700 * grupo["xg"].fillna(0).to_numpy(float), label=rotulo,
+        )
+    if not chutes.empty:
+        eixo.legend(loc="lower center", ncol=2, frameon=False, markerscale=0.7)
+    return figura
+
+
+def mapa_de_calor_de_eventos(eventos: pd.DataFrame):
+    """Onde o jogador participou dos lances (ataca da esquerda para a direita)."""
+    campo = Pitch(pitch_type="statsbomb", line_color="#888888", line_zorder=2)
+    figura, eixo = campo.draw(figsize=(9, 6))
+    pontos = eventos.dropna(subset=["x", "y"])
+    if not pontos.empty:
+        contagem = campo.bin_statistic(pontos["x"], pontos["y"], bins=(12, 8))
+        contagem["statistic"] = np.ma.masked_equal(contagem["statistic"], 0)
+        campo.heatmap(contagem, ax=eixo, cmap="Oranges", zorder=1)
+    return figura
+
+
+def rede_de_passes(passes: pd.DataFrame, minimo: int = 3):
+    """Posição média de quem passou e linhas entre quem mais trocou passes.
+
+    `passes`: passes certos de um time, com jogador, id_jogador, id_destinatario, x e y.
+    """
+    campo = Pitch(pitch_type="statsbomb", line_color="#888888")
+    figura, eixo = campo.draw(figsize=(9, 6))
+    if passes.empty:
+        return figura
+    posicoes = passes.groupby("id_jogador").agg(
+        x=("x", "mean"), y=("y", "mean"), total=("x", "size"), jogador=("jogador", "first")
+    )
+    pares = passes.dropna(subset=["id_destinatario"])
+    pares = pares[pares["id_destinatario"].isin(posicoes.index)]
+    ligacoes = pd.Series(
+        [tuple(sorted(p)) for p in zip(pares["id_jogador"], pares["id_destinatario"])], dtype=object
+    ).value_counts()
+    maior = ligacoes.max() if len(ligacoes) else 1
+    for (a, b), quantos in ligacoes[ligacoes >= minimo].items():
+        campo.lines(
+            posicoes.at[a, "x"], posicoes.at[a, "y"], posicoes.at[b, "x"], posicoes.at[b, "y"],
+            ax=eixo, lw=1 + 7 * quantos / maior, color=COR_CERTO, alpha=0.45, zorder=2,
+        )
+    campo.scatter(
+        posicoes["x"], posicoes["y"], ax=eixo, color=COR_CERTO,
+        s=100 + 500 * posicoes["total"] / posicoes["total"].max(), zorder=3,
+    )
+    for p in posicoes.itertuples():
+        eixo.text(p.x, p.y + 4.5, str(p.jogador).split()[-1], ha="center", fontsize=8, zorder=4)
+    return figura
+
+
+def linha_do_tempo_xg(chutes: pd.DataFrame, times: list[str]):
+    """xG somado minuto a minuto; a bolinha marca gol."""
+    figura, eixo = plt.subplots(figsize=(8, 4.5))
+    fim = max(90, int(chutes["minuto"].max()) if len(chutes) else 90)
+    for time, cor in zip(times, (COR_CERTO, COR_ERRADO)):
+        do_time = chutes[chutes["clube"] == time].sort_values(["periodo", "minuto", "segundo"])
+        soma = do_time["xg"].fillna(0).cumsum()
+        # Os acréscimos de um tempo repetem minutos do seguinte: a linha nunca volta
+        minutos = do_time["minuto"].cummax()
+        eixo.step(
+            [0, *minutos, fim], [0, *soma, soma.iloc[-1] if len(soma) else 0],
+            where="post", color=cor, label=time, linewidth=2,
+        )
+        gols = do_time["resultado"] == "Gol"
+        eixo.scatter(minutos[gols], soma[gols], color=cor, s=60, zorder=3)
+    eixo.set_xlabel("Minuto")
+    eixo.set_ylabel("xG somado")
+    eixo.spines[["top", "right"]].set_visible(False)
+    eixo.grid(color="#dddddd", linewidth=0.5)
+    eixo.legend(frameon=False)
+    figura.tight_layout()
+    return figura

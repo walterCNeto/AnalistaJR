@@ -1,6 +1,8 @@
 /data/*
 # Só as correções manuais do cruzamento vão para o git
 !/data/mapeamentos/
+# Camada gold: é o que o app publicado lê (gerada por `publicar`)
+!/data/gold/
 /data/mapeamentos/pendentes_*.csv
 .env
 __pycache__/

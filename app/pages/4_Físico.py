@@ -1,16 +1,18 @@
 """Métricas físicas: tabela, mapa de calor, ranking, comparação e formação média."""
 
-import duckdb
-import matplotlib.pyplot as plt
-import pandas as pd
-import streamlit as st
+import sys
+from pathlib import Path
 
-from analistajr import fisico
-from analistajr.config import caminhos_padrao
-from analistajr.consultas import legenda_coleta
-from analistajr.graficos import formacao_media, formatar, mapa_de_calor
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-st.set_page_config(page_title="AnalistaJR · Físico", page_icon="🏃", layout="wide")
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+import comum  # noqa: E402
+from analistajr import fisico  # noqa: E402
+from analistajr.consultas import consultar, legenda_coleta  # noqa: E402
+from analistajr.graficos import formacao_media, formatar, mapa_de_calor  # noqa: E402
+from comum import mostrar  # noqa: E402
 
 METRICAS = {
     "minutos": "Minutos em campo",
@@ -46,22 +48,6 @@ FONTES = {
 DE_TRANSMISSAO = ("skillcorner", "pff")
 
 
-def consultar(sql: str, parametros: list | None = None) -> pd.DataFrame:
-    with duckdb.connect(str(caminhos_padrao().banco), read_only=True) as conexao:
-        return conexao.execute(sql, parametros or []).df()
-
-
-def parar_sem_dados():
-    st.info("Ainda não há dados de rastreamento. Rode no terminal:")
-    st.code("python -m analistajr coletar skillcorner\npython -m analistajr coletar metrica")
-    st.stop()
-
-
-def mostrar(figura):
-    st.pyplot(figura)
-    plt.close(figura)
-
-
 def tabela(linhas: pd.DataFrame) -> pd.DataFrame:
     saida = pd.DataFrame({"Jogador": linhas["jogador"], "Time": linhas["clube"]})
     for coluna, rotulo in METRICAS.items():
@@ -70,24 +56,16 @@ def tabela(linhas: pd.DataFrame) -> pd.DataFrame:
     return saida
 
 
-def ajuda_das_colunas() -> dict:
-    return {METRICAS[c]: st.column_config.Column(help=texto) for c, texto in AJUDA.items()}
+comum.iniciar("Físico", "🏃")
 
-
-st.title("🏃 Físico e posicionamento")
-
-if not caminhos_padrao().banco.exists():
-    parar_sem_dados()
-try:
-    disponiveis = consultar("SELECT DISTINCT fonte FROM fato_tracking_resumo ORDER BY fonte DESC")
-except duckdb.CatalogException:  # banco criado antes da fase 2
-    parar_sem_dados()
+disponiveis = consultar("SELECT DISTINCT fonte FROM fisico ORDER BY fonte DESC")
 if disponiveis.empty:
-    parar_sem_dados()
+    comum.sem_dados()
+    st.stop()
 
 fonte = st.selectbox("Fonte", list(disponiveis["fonte"]), format_func=lambda f: FONTES.get(f, f))
 partidas = consultar(
-    "SELECT * FROM fato_partida WHERE fonte = ? ORDER BY data, partida_id", [fonte]
+    "SELECT * FROM partidas WHERE fonte = ? ORDER BY data, partida_id", [fonte]
 )
 
 
@@ -95,7 +73,7 @@ def nome_da_partida(partida_id: str) -> str:
     p = partidas[partidas["partida_id"] == partida_id].iloc[0]
     data = "" if pd.isna(p["data"]) else f"{p['data']:%d/%m/%Y} · "
     placar = "x" if pd.isna(p["gols_casa"]) else f"{int(p['gols_casa'])} x {int(p['gols_fora'])}"
-    return f"{data}{p['clube_casa']} {placar} {p['clube_fora']}"
+    return f"{data}{p['casa']} {placar} {p['fora']}"
 
 
 partida_id = st.selectbox("Partida", list(partidas["partida_id"]), format_func=nome_da_partida)
@@ -110,14 +88,14 @@ if fonte in DE_TRANSMISSAO:
 
 resumo = consultar(
     """
-    SELECT * FROM fato_tracking_resumo
+    SELECT * FROM fisico
     WHERE fonte = ? AND partida_id = ?
     ORDER BY distancia_km DESC
     """,
     [fonte, partida_id],
 )
 calor = consultar(
-    "SELECT * FROM fato_mapa_calor WHERE fonte = ? AND partida_id = ?", [fonte, partida_id]
+    "SELECT * FROM mapa_calor WHERE fonte = ? AND partida_id = ?", [fonte, partida_id]
 )
 por_id = resumo.set_index("jogador_id")
 
@@ -154,11 +132,11 @@ with aba_ranking:
         [c for c in METRICAS if c not in ("minutos", "pct_estimado")],
         format_func=METRICAS.get,
     )
-    st.dataframe(
+    comum.tabela(
         tabela(resumo.sort_values(ordem, ascending=False)),
-        hide_index=True,
-        width="stretch",
-        column_config=ajuda_das_colunas(),
+        ["Jogador", METRICAS[ordem]],
+        "colunas_ranking",
+        ajuda={METRICAS[c]: texto for c, texto in AJUDA.items() if c == ordem},
     )
 
 with aba_comparar:
@@ -206,6 +184,7 @@ with aba_formacao:
             }
         ),
         hide_index=True,
+        width="stretch",
     )
 
 creditos = {

@@ -1,88 +1,78 @@
-"""Tela inicial: escolha uma partida e veja o mapa de passes."""
+"""Início: busca única e destaques."""
 
-import duckdb
-import matplotlib.pyplot as plt
-import streamlit as st
+import json
+import sys
+from pathlib import Path
 
-from analistajr.config import caminhos_padrao
-from analistajr.consultas import legenda_coleta
-from analistajr.graficos import formatar, mapa_de_passes
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-st.set_page_config(page_title="AnalistaJR", page_icon="⚽", layout="centered")
+import streamlit as st  # noqa: E402
 
+import comum  # noqa: E402
+from analistajr.consultas import buscar, consultar, legenda_coleta  # noqa: E402
 
-def consultar(sql: str, parametros: list | None = None):
-    # Abre e fecha a cada consulta para não travar o banco durante uma coleta
-    with duckdb.connect(str(caminhos_padrao().banco), read_only=True) as conexao:
-        return conexao.execute(sql, parametros or []).df()
+comum.iniciar("AnalistaJR", "⚽")
+st.write("Dados abertos de futebol para estudar jogadores, times e partidas.")
 
-
-def parar_sem_dados():
-    st.info("Ainda não há partidas. Rode no terminal:")
-    st.code("python -m analistajr coletar statsbomb --competicao 43 --temporada 106")
-    st.stop()
-
-
-st.title("⚽ AnalistaJR")
-st.subheader("Mapa de passes")
-
-if not caminhos_padrao().banco.exists():
-    parar_sem_dados()
-
-partidas = consultar(
-    """
-    SELECT * FROM fato_partida
-    WHERE fonte = 'statsbomb'
-    ORDER BY competicao, temporada, data, partida_id
-    """
+termo = st.text_input(
+    "Buscar jogador, clube, seleção, técnico ou árbitro",
+    placeholder="Ex.: Neymar, Flamengo, Brasil",
 )
-if partidas.empty:
-    parar_sem_dados()
+if termo.strip():
+    achados = buscar(termo, tuple(comum.TIPOS), 12)
+    if achados.empty:
+        st.warning("Nada encontrado. Tente só uma parte do nome.")
+    for linha in achados.itertuples():
+        rotulo = f"{comum.TIPOS[linha.tipo][0]} · {linha.nome}"
+        if linha.detalhe:
+            rotulo += f" ({linha.detalhe})"
+        if st.button(rotulo, key=f"ir_{linha.tipo}_{linha.id}", width="stretch"):
+            comum.ir_para(linha.tipo, linha.id)
 
-nomes = {
-    p.partida_id: (
-        f"{p.data:%d/%m/%Y} · {p.clube_casa} {int(p.gols_casa)} x "
-        f"{int(p.gols_fora)} {p.clube_fora} ({p.competicao} {p.temporada})"
-    )
-    for p in partidas.itertuples()
-}
-partida_id = st.selectbox("Partida", list(nomes), format_func=nomes.get)
-partida = partidas[partidas["partida_id"] == partida_id].iloc[0]
-time_escolhido = st.radio(
-    "Time", [partida["clube_casa"], partida["clube_fora"]], horizontal=True
+st.subheader("Times mais fortes do Brasileirão (Elo)")
+modelo = consultar("SELECT conteudo FROM modelos WHERE nome = 'modelo'")
+if modelo.empty:
+    comum.sem_dados()
+else:
+    times = json.loads(modelo["conteudo"][0])["times"].values()
+    for posicao, time in enumerate(sorted(times, key=lambda t: -t["elo"])[:5], start=1):
+        st.markdown(f"{posicao}. **{time['nome']}** — {round(time['elo'])}")
+    st.caption("Elo é uma nota de força: quem vence ganha pontos. 1500 é a nota de partida.")
+
+
+def jogo(linha) -> str:
+    placar = "x" if comum.vazio(linha.gols_casa) else f"{int(linha.gols_casa)} x {int(linha.gols_fora)}"
+    return f"- {comum.dia(linha.data)} · **{linha.casa}** {placar} **{linha.fora}** · {linha.competicao}"
+
+
+st.subheader("Próximos jogos")
+proximos = consultar(
+    "SELECT * FROM resultados WHERE gols_casa IS NULL AND data >= current_date ORDER BY data LIMIT 5"
 )
+if proximos.empty:
+    st.caption("Não há jogos marcados nos dados publicados.")
+else:
+    st.markdown("\n".join(jogo(j) for j in proximos.itertuples()))
 
-# Período 5 é a disputa de pênaltis; passe_certo vazio = resultado desconhecido
-passes = consultar(
-    """
-    SELECT e.x, e.y, e.x_fim, e.y_fim, e.passe_certo,
-           coalesce(j.apelido, e.jogador) AS jogador
-    FROM fato_evento e
-    LEFT JOIN dim_jogador j ON j.fonte = e.fonte AND j.jogador_id = e.jogador_id
-    WHERE e.fonte = 'statsbomb' AND e.partida_id = ? AND e.clube = ?
-      AND e.tipo = 'Passe' AND e.passe_certo IS NOT NULL AND e.periodo < 5
-    """,
-    [partida_id, time_escolhido],
+st.subheader("Últimos jogos")
+ultimos = consultar(
+    "SELECT * FROM resultados WHERE gols_casa IS NOT NULL ORDER BY data DESC, casa LIMIT 5"
 )
+if ultimos.empty:
+    comum.sem_dados()
+else:
+    st.markdown("\n".join(jogo(j) for j in ultimos.itertuples()))
 
-jogadores = ["Time todo"] + sorted(passes["jogador"].dropna().unique())
-jogador = st.selectbox("Jogador", jogadores)
-if jogador != "Time todo":
-    passes = passes[passes["jogador"] == jogador]
-
-total = len(passes)
-certos = int(passes["passe_certo"].sum())
-coluna1, coluna2 = st.columns(2)
-coluna1.metric("Passes certos", certos)
-coluna2.metric("Passes errados", total - certos)
-st.metric("Acerto (%)", formatar(100 * certos / total) if total else "sem passes")
-
-figura = mapa_de_passes(passes)
-st.pyplot(figura)
-plt.close(figura)
-
-st.caption(
-    "O time escolhido ataca de baixo para cima. "
-    "Fonte dos dados: **StatsBomb** (StatsBomb Open Data)."
+st.subheader("Brasileiros mais valiosos")
+valiosos = consultar(
+    "SELECT * FROM jogadores WHERE nacionalidade = 'Brazil' AND ativo AND valor_eur IS NOT NULL "
+    "ORDER BY valor_eur DESC, nome LIMIT 5"
 )
-legenda_coleta(["statsbomb"])
+if valiosos.empty:
+    comum.sem_dados()
+for j in valiosos.itertuples():
+    rotulo = f"{j.nome} · {comum.texto(j.clube)} · {comum.euros(j.valor_eur)}"
+    if st.button(rotulo, key=f"valioso_{j.id}", width="stretch"):
+        comum.ir_para("jogador", j.id)
+
+legenda_coleta(["footballcsv", "openfootball", "football_data", "transfermarkt"])
