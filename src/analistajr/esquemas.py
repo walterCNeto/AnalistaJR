@@ -158,6 +158,18 @@ ESQUEMAS = {
             ("proporcao", DECIMAL),
         ]
     ),
+    # Quem estava na súmula de cada jogo (usado no cruzamento de jogadores)
+    "escalacoes": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("partida_id", TEXTO),
+            ("jogador_id", TEXTO),
+            ("jogador", TEXTO),
+            ("apelido", TEXTO),
+            ("clube_id", TEXTO),
+            ("camisa", INTEIRO),
+        ]
+    ),
     "scouts": pa.schema(
         [
             ("fonte", TEXTO),
@@ -252,6 +264,7 @@ ESQUEMAS = {
             ("clube_destino", TEXTO),
             ("valor_transferencia_eur", DECIMAL),
             ("valor_mercado_eur", DECIMAL),
+            ("anunciada", LOGICO),  # data posterior ao retrato: ainda não aconteceu
         ]
     ),
     "aparicoes": pa.schema(

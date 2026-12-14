@@ -22,16 +22,20 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from rapidfuzz import fuzz
 
-from analistajr import warehouse
+from analistajr import escalacoes, warehouse
 from analistajr.config import Caminhos, caminhos_padrao
 
-ORDEM_CLUBES = ("transfermarkt", "wikidata", "football_data", "openfootball", "cartola",
+ORDEM_CLUBES = ("transfermarkt", "wikidata", "football_data", "cartola",
                 "statsbomb", "skillcorner", "pff", "metrica")
+# Fontes em que o ID é o próprio nome: o mesmo clube aparece com várias grafias
+# (uma por temporada), então entram por último e sem o limite de um registro por grupo
+FONTES_COM_APELIDOS = ("openfootball", "footballcsv")
+_UFS = {"al", "ba", "ce", "df", "go", "mg", "pa", "pb", "pe", "pr", "rj", "rn", "rs", "sc", "se", "sp"}
 ORDEM_JOGADORES = ("transfermarkt", "football_data", "statsbomb", "cartola",
                    "skillcorner", "pff", "metrica")
 # De onde vem o nome mostrado, em ordem de preferência
 NOME_PREFERIDO = ("cartola", "football_data", "transfermarkt", "openfootball", "wikidata",
-                  "statsbomb", "skillcorner", "pff", "metrica")
+                  "statsbomb", "footballcsv", "skillcorner", "pff", "metrica")
 ANONIMAS = {"metrica"}  # jogos de amostra sem nomes reais: nunca cruzam
 
 LIMIAR_CLUBE = 90
@@ -42,7 +46,7 @@ LIMIAR_SEM_NASCIMENTO = 92
 _LETRAS = str.maketrans({"ø": "o", "ł": "l", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe", "ı": "i"})
 _SIGLAS_DE_CLUBE = {
     "fc", "ec", "sc", "se", "cr", "ca", "ac", "afc", "cf", "cd", "saf", "fbpa", "fbc", "fr", "af",
-    "clube", "club", "futebol", "football", "foot", "ball", "futbol", "esporte", "esportivo", "esportiva",
+    "clube", "club", "futebol", "football", "foot", "ball", "futbol", "esporte", "esportivo", "esportiva", "atletica",
     "sport", "sociedade", "associacao", "regatas", "de", "do", "da", "dos", "das", "e", "the",
     "rb", "red", "bull",
 }
@@ -98,6 +102,18 @@ def normalizar_clube(nome: str | None, tipo: str = "clube") -> str:
     return " ".join(p for p in palavras if p not in _SIGLAS_DE_CLUBE) or original
 
 
+def sem_uf(nome: str | None) -> str:
+    """"Flamengo RJ" -> "flamengo"; "América MG" -> "america mineiro"."""
+    palavras = normalizar(nome).split()
+    if len(palavras) > 1 and palavras[-1] in _UFS:
+        ambiguo = {"atletico", "athletico", "america"} & set(palavras)
+        if ambiguo and palavras[-1] in _ESTADOS:
+            palavras[-1] = _ESTADOS[palavras[-1]]
+        elif not ambiguo:
+            palavras.pop()
+    return normalizar_clube(" ".join(palavras))
+
+
 def novo_id(prefixo: str, fonte: str, id_na_fonte: str) -> str:
     """Estável entre execuções enquanto o primeiro registro do grupo for o mesmo."""
     return f"{prefixo}_{hashlib.sha1(f'{fonte}|{id_na_fonte}'.encode()).hexdigest()[:12]}"
@@ -106,10 +122,17 @@ def novo_id(prefixo: str, fonte: str, id_na_fonte: str) -> str:
 class Grupo:
     def __init__(self):
         self.membros: dict[str, dict] = {}
+        self.apelidos: list[dict] = []  # outras grafias de uma fonte que já está em membros
 
     def entrar(self, registro: dict, metodo: str, score: float) -> None:
         registro["metodo"], registro["score"] = metodo, score
-        self.membros[registro["fonte"]] = registro
+        if registro["fonte"] in self.membros:
+            self.apelidos.append(registro)
+        else:
+            self.membros[registro["fonte"]] = registro
+
+    def todos(self) -> list[dict]:
+        return [*self.membros.values(), *self.apelidos]
 
     def primeiro(self, campo: str):
         for fonte in NOME_PREFERIDO:
@@ -153,14 +176,14 @@ def _aplicar_manual(registros: list[dict], manual: list[dict]) -> list[Grupo]:
         if registro is None or "metodo" in registro:
             continue
         grupo = grupos.setdefault(linha["nome_canonico"], Grupo())
-        if registro["fonte"] in grupo.membros:
+        if registro["fonte"] in grupo.membros and registro["fonte"] not in FONTES_COM_APELIDOS:
             continue
         grupo.entrar(registro, "manual", 100.0)
     return list(grupos.values())
 
 
 def _compativel_clube(registro: dict, grupo: Grupo) -> bool:
-    for membro in grupo.membros.values():
+    for membro in grupo.todos():
         if membro["tipo"] != registro["tipo"]:
             return False
         if registro["pais"] and membro["pais"] and registro["pais"] != membro["pais"]:
@@ -188,11 +211,13 @@ def cruzar_clubes(registros: list[dict], manual: list[dict] = ()) -> list[Grupo]
         r["pais"] = normalizar_pais(r.get("pais"))
         r["tipo"] = r.get("tipo") or "clube"
         r["tm_id"] = r["id"] if r["fonte"] == "transfermarkt" else r.get("tm_id")
-        r["norma"] = normalizar_clube(r["nome"], r["tipo"])
+        apelido = r["fonte"] in FONTES_COM_APELIDOS and r["tipo"] == "clube"
+        r["norma"] = sem_uf(r["nome"]) if apelido else normalizar_clube(r["nome"], r["tipo"])
     grupos = _aplicar_manual(registros, list(manual))
 
     ordem = {fonte: i for i, fonte in enumerate(ORDEM_CLUBES)}
-    for fonte in sorted({r["fonte"] for r in registros}, key=lambda f: ordem.get(f, 99)):
+    fontes = {r["fonte"] for r in registros} - set(FONTES_COM_APELIDOS)
+    for fonte in sorted(fontes, key=lambda f: ordem.get(f, 99)):
         pendentes = [r for r in registros if r["fonte"] == fonte and "metodo" not in r]
         pendentes.sort(key=lambda r: r["id"])
         livres = [g for g in grupos if fonte not in g.membros]
@@ -242,7 +267,31 @@ def cruzar_clubes(registros: list[dict], manual: list[dict] = ()) -> list[Grupo]
                 grupo = Grupo()
                 grupo.entrar(r, "ancora", 100.0)
                 grupos.append(grupo)
+    _juntar_apelidos(registros, grupos)
     return grupos
+
+
+def _juntar_apelidos(registros: list[dict], grupos: list[Grupo]) -> None:
+    """Cada grafia entra no grupo de mesmo nome normalizado (o presente em mais
+    fontes, se houver mais de um) ou cria um grupo que as próximas podem usar."""
+    por_norma = defaultdict(list)
+    for grupo in grupos:
+        for membro in grupo.todos():
+            por_norma[membro["norma"]].append(grupo)
+    pendentes = [r for r in registros if r["fonte"] in FONTES_COM_APELIDOS and "metodo" not in r]
+    for r in sorted(pendentes, key=lambda r: (FONTES_COM_APELIDOS.index(r["fonte"]), r["id"])):
+        candidatos = {id(g): g for g in por_norma[r["norma"]] if _compativel_clube(r, g)}
+        if len(candidatos) > 1:
+            maior = max(len(g.membros) for g in candidatos.values())
+            candidatos = {k: g for k, g in candidatos.items() if len(g.membros) == maior}
+        if len(candidatos) == 1:
+            grupo = next(iter(candidatos.values()))
+            grupo.entrar(r, "nome_igual", 100.0)
+        else:
+            grupo = Grupo()
+            grupo.entrar(r, "ancora", 100.0)
+            grupos.append(grupo)
+        por_norma[r["norma"]].append(grupo)
 
 
 # ---------------------------------------------------------------- jogadores
@@ -273,8 +322,9 @@ def _score_sem_nascimento(a: dict, b: dict) -> float:
 
 
 def cruzar_jogadores(registros: list[dict]) -> list[Grupo]:
-    """`registros`: fonte, id, nomes (principal primeiro), nascimento, nacionalidade e
-    clubes (conjunto de (id_analistajr do clube, ano))."""
+    """`registros`: fonte, id, nomes (principal primeiro), nascimento, nacionalidade,
+    clubes (conjunto de (id_analistajr do clube, ano)) e, se a súmula do mesmo jogo já
+    indicou, tm_id (jogador do transfermarkt)."""
     for r in registros:
         r.pop("metodo", None)
         r["variantes"] = _variantes({"nomes": [normalizar(n) for n in r["nomes"] if n]})
@@ -298,7 +348,16 @@ def cruzar_jogadores(registros: list[dict]) -> list[Grupo]:
         da_fonte = sorted((r for r in registros if r["fonte"] == fonte), key=lambda r: r["id"])
         metodos = {}
         propostas = []
+        # Primeiro, quem a súmula do mesmo jogo já identificou no transfermarkt
+        por_tm = {g.membros["transfermarkt"]["id"]: g for g in grupos if "transfermarkt" in g.membros}
+        for r in da_fonte:
+            grupo = por_tm.get(r.get("tm_id")) if fonte != "transfermarkt" else None
+            if grupo and fonte not in grupo.membros:
+                grupo.entrar(r, "escalacao", 100.0)
+                indexar(grupo, r)
         for r in da_fonte if fonte not in ANONIMAS else []:
+            if "metodo" in r:
+                continue
             notas = {}
             nascimento = r.get("nascimento")
             if nascimento:
@@ -370,6 +429,12 @@ def registros_de_clubes(conexao) -> list[dict]:
             [_SELECOES],
         ).fetchall()
     }
+    brasileiros = set(
+        conexao.execute(
+            "SELECT fonte, unnest([clube_casa_id, clube_fora_id]) FROM fato_partida "
+            "WHERE competicao_id = 'br.1'"
+        ).fetchall()
+    )
     tm = dict(
         conexao.execute(
             "SELECT clube_id, clube_id_transfermarkt FROM dim_clube_wikidata"
@@ -380,7 +445,7 @@ def registros_de_clubes(conexao) -> list[dict]:
             "fonte": c["fonte"],
             "id": c["clube_id"],
             "nome": c["nome"] or c["clube_id"],
-            "pais": c["pais"],
+            "pais": c["pais"] or ("Brazil" if (c["fonte"], c["clube_id"]) in brasileiros else None),
             "tipo": c["tipo"] or ("selecao" if (c["fonte"], c["clube_id"]) in selecoes else "clube"),
             "tm_id": tm.get(c["clube_id"]) if c["fonte"] == "wikidata" else None,
         }
@@ -480,7 +545,7 @@ def _tabelas(grupos: list[Grupo], entidade: str) -> tuple[list[dict], list[dict]
     prefixo = "C" if entidade == "clube" else "J"
     canonicos, mapa = [], []
     for grupo in grupos:
-        ancora = next(m for m in grupo.membros.values() if m["metodo"] in ("ancora", "manual"))
+        ancora = next(m for m in grupo.todos() if m["metodo"] in ("ancora", "manual"))
         identificador = novo_id(prefixo, ancora["fonte"], ancora["id"])
         fontes = sorted(grupo.membros)
         comum = {
@@ -502,7 +567,7 @@ def _tabelas(grupos: list[Grupo], entidade: str) -> tuple[list[dict], list[dict]
                     "nacionalidade": grupo.primeiro("nacionalidade"),
                 }
             )
-        for m in grupo.membros.values():
+        for m in grupo.todos():
             m["id_analistajr"] = identificador
             mapa.append(
                 {
@@ -521,7 +586,8 @@ def taxas(grupos: list[Grupo], filtro=lambda membro: True) -> list[dict]:
     """Por par de fontes: entidades em comum / tamanho da menor das duas."""
     por_fonte = defaultdict(set)
     for numero, grupo in enumerate(grupos):
-        for fonte, membro in grupo.membros.items():
+        for membro in grupo.todos():
+            fonte = membro["fonte"]
             if fonte not in ANONIMAS and filtro(membro):
                 por_fonte[fonte].add(numero)
     linhas = []
@@ -575,11 +641,18 @@ def executar(caminhos: Caminhos | None = None) -> dict:
         clubes = cruzar_clubes(registros_de_clubes(conexao), ler_manual(caminhos))
         canonicos, mapa = _tabelas(clubes, "clube")
         ids = {(m["fonte"], m["clube_id"]): m["id_analistajr"] for m in mapa}
-        jogadores = cruzar_jogadores(registros_de_jogadores(conexao, caminhos, ids))
+        registros = registros_de_jogadores(conexao, caminhos, ids)
         brasileirao = _clubes_do_brasileirao(conexao)
 
+    # As súmulas precisam dos times já cruzados nas views
     _gravar(caminhos, "dim_clube_canonico", canonicos)
     _gravar(caminhos, "mapa_clube", mapa)
+    warehouse.construir(caminhos)
+    with duckdb.connect(str(caminhos.banco), read_only=True) as conexao:
+        ligacoes = escalacoes.ligacoes(conexao, caminhos, normalizar)
+    for registro in registros:
+        registro["tm_id"] = ligacoes.get((registro["fonte"], registro["id"]))
+    jogadores = cruzar_jogadores(registros)
     canonicos_j, mapa_j = _tabelas(jogadores, "jogador")
     _gravar(caminhos, "dim_jogador_canonico", canonicos_j)
     _gravar(caminhos, "mapa_jogador", mapa_j)
@@ -589,7 +662,7 @@ def executar(caminhos: Caminhos | None = None) -> dict:
         for g in clubes
         if len(g.membros) == 1 and next(iter(g.membros)) not in ANONIMAS
     ]
-    agrupados = [(g, m) for g in clubes for m in g.membros.values()]
+    agrupados = [(g, m) for g in clubes for m in g.todos()]
     for registro in sozinhos:
         parecidos = (
             (fuzz.token_sort_ratio(registro["norma"], m["norma"]), m["nome"])

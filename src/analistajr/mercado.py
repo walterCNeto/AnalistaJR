@@ -20,18 +20,20 @@ BUSCA = """
 
 TRANSFERENCIAS_DO_JOGADOR = """
     SELECT data, temporada, clube_origem, clube_destino,
-           valor_transferencia_eur, valor_mercado_eur
+           valor_transferencia_eur, valor_mercado_eur,
+           CASE WHEN anunciada THEN 'anunciada' ELSE '' END AS situacao
     FROM fato_transferencia WHERE jogador_id = ? ORDER BY data DESC
 """
 
-# Maiores transferências envolvendo clube brasileiro (sem as datas ainda por vir)
+# Maiores transferências envolvendo clube brasileiro. As anunciadas (data depois do
+# retrato) ficam fora dos totais e dos rankings
 TRANSFERENCIAS_BRASILEIRAS = f"""
     WITH brasileiros AS ({CLUBES_BRASILEIROS})
     SELECT data, jogador, clube_origem, clube_destino, valor_transferencia_eur
     FROM fato_transferencia
     WHERE (clube_origem_id IN (SELECT * FROM brasileiros)
            OR clube_destino_id IN (SELECT * FROM brasileiros))
-      AND data <= ? AND year(data) >= ?
+      AND NOT coalesce(anunciada, false) AND year(data) >= ?
     ORDER BY valor_transferencia_eur DESC NULLS LAST, data DESC
     LIMIT 100
 """
@@ -39,8 +41,9 @@ TRANSFERENCIAS_BRASILEIRAS = f"""
 TOTAL_TRANSFERENCIAS_BRASILEIRAS = f"""
     WITH brasileiros AS ({CLUBES_BRASILEIROS})
     SELECT count(*) AS total FROM fato_transferencia
-    WHERE clube_origem_id IN (SELECT * FROM brasileiros)
-       OR clube_destino_id IN (SELECT * FROM brasileiros)
+    WHERE (clube_origem_id IN (SELECT * FROM brasileiros)
+           OR clube_destino_id IN (SELECT * FROM brasileiros))
+      AND NOT coalesce(anunciada, false)
 """
 
 VALIOSOS_BRASILEIROS = f"""

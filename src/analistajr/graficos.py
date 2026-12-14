@@ -2,6 +2,7 @@
 
 from numbers import Integral
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from mplsoccer import Pitch, VerticalPitch
@@ -81,4 +82,51 @@ def formacao_media(jogadores: pd.DataFrame):
     for j in jogadores.itertuples():
         rotulo = "?" if pd.isna(j.camisa) else int(j.camisa)
         eixo.text(j.x_medio, j.y_medio, rotulo, ha="center", va="center", color="white", zorder=4)
+    return figura
+
+
+def grafico_de_calibragem(tabelas: dict[str, pd.DataFrame]):
+    """Um quadro por modelo: previsto x observado, com intervalo de 95%.
+
+    Na diagonal, o que o modelo disse é o que aconteceu.
+    """
+    figura, eixos = plt.subplots(
+        1, len(tabelas), figsize=(4 * len(tabelas), 4), sharex=True, sharey=True, squeeze=False
+    )
+    for eixo, (nome, t) in zip(eixos[0], tabelas.items()):
+        eixo.plot([0, 1], [0, 1], color="#999999", linewidth=1, linestyle="--")
+        erros = [(t["observado"] - t["ic_inferior"]).clip(0), (t["ic_superior"] - t["observado"]).clip(0)]
+        eixo.errorbar(
+            t["previsto"], t["observado"], yerr=erros, fmt="o", markersize=6,
+            color=COR_CERTO, ecolor=COR_CERTO, elinewidth=1.5, capsize=3,
+        )
+        eixo.set_title(nome)
+        eixo.set_xlabel("Chance prevista")
+        eixo.set_xlim(0, 1)
+        eixo.set_ylim(0, 1)
+        eixo.set_aspect("equal")
+        eixo.spines[["top", "right"]].set_visible(False)
+        eixo.grid(color="#dddddd", linewidth=0.5)
+    eixos[0][0].set_ylabel("Frequência que aconteceu")
+    figura.tight_layout()
+    return figura
+
+
+def matriz_de_placares(matriz: np.ndarray, casa: str, fora: str, maximo: int = 5):
+    """Quadriculado de placares: quanto mais escuro, mais provável."""
+    parte = matriz[: maximo + 1, : maximo + 1]
+    figura, eixo = plt.subplots(figsize=(5.5, 5))
+    eixo.imshow(parte, cmap="Blues", origin="upper")
+    for i in range(parte.shape[0]):
+        for j in range(parte.shape[1]):
+            cor = "white" if parte[i, j] > parte.max() * 0.55 else "#222222"
+            eixo.text(j, i, f"{100 * parte[i, j]:.1f}%".replace(".", ","),
+                      ha="center", va="center", color=cor, fontsize=8)
+    eixo.set_xticks(range(parte.shape[1]))
+    eixo.set_yticks(range(parte.shape[0]))
+    eixo.set_xlabel(f"Gols do {fora}")
+    eixo.set_ylabel(f"Gols do {casa}")
+    eixo.xaxis.set_label_position("top")
+    eixo.xaxis.tick_top()
+    figura.tight_layout()
     return figura

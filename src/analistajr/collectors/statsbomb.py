@@ -134,6 +134,7 @@ class StatsBombCollector(Collector):
             raise
 
         linhas_partidas, clubes, jogadores, total_eventos = [], {}, {}, 0
+        sumulas = []
         for numero, partida in enumerate(partidas, start=1):
             partida_id = str(partida["match_id"])
             print(f"  partida {numero}/{len(partidas)} (id {partida_id})", flush=True)
@@ -154,6 +155,17 @@ class StatsBombCollector(Collector):
             for equipe in escalacoes:
                 for j in equipe["lineup"]:
                     posicoes = j.get("positions") or []
+                    sumulas.append(
+                        {
+                            "fonte": self.fonte,
+                            "partida_id": partida_id,
+                            "jogador_id": str(j["player_id"]),
+                            "jogador": j["player_name"],
+                            "apelido": j.get("player_nickname"),
+                            "clube_id": str(equipe["team_id"]),
+                            "camisa": j.get("jersey_number"),
+                        }
+                    )
                     anterior = jogadores.get(str(j["player_id"]), {})
                     jogadores[str(j["player_id"])] = {
                         "fonte": self.fonte,
@@ -175,6 +187,7 @@ class StatsBombCollector(Collector):
             "partidas": self.salvar_bronze("partidas", linhas_partidas, particao),
             "clubes": self.salvar_bronze("clubes", list(clubes.values()), particao),
             "jogadores": self.salvar_bronze("jogadores", list(jogadores.values()), particao),
+            "escalacoes": self.salvar_bronze("escalacoes", sumulas, particao),
             "eventos": total_eventos,
         }
 

@@ -1,4 +1,4 @@
-"""Linha de comando: python -m analistajr coletar <fonte> | fisico | entidades | warehouse."""
+"""Linha de comando: python -m analistajr coletar <fonte> | fisico | modelo | entidades | warehouse."""
 
 import argparse
 import sys
@@ -12,18 +12,21 @@ from analistajr.collectors import (
     StatsBombCollector,
 )
 from analistajr.collectors.football_data import COMPETICOES
+from analistajr.collectors.historico import FootballCsvCollector, OpenFootballTxtCollector
 from analistajr.collectors.metrica import MetricaCollector
 from analistajr.collectors.pff import PFFCollector
 from analistajr.collectors.skillcorner import SkillCornerCollector
 from analistajr.collectors.transfermarkt import TransfermarktCollector
 from analistajr.collectors.wikidata import WikidataCollector
 from analistajr.graficos import formatar
+from analistajr.modelos import base, simulacao, treino, validacao
 
 FONTES = (
     "statsbomb",
     "football-data",
     "cartola",
     "openfootball",
+    "historico",
     *fisico.FONTES_TRACKING,
     "transfermarkt",
     "wikidata",
@@ -54,6 +57,11 @@ def criar_parser() -> argparse.ArgumentParser:
     metricas.add_argument("--partida", required=True)
     metricas.add_argument("--fonte", choices=fisico.FONTES_TRACKING)
 
+    modelo = comandos.add_parser("modelo", help="modelos de projeção do Brasileirão")
+    modelo.add_argument("acao", choices=("treinar", "backtest", "simular"))
+    modelo.add_argument("--rodada", type=int, help="simular: ponto de partida (0 = antes da 1ª)")
+    modelo.add_argument("--temporada", type=int, help="simular: padrão é a mais recente")
+
     comandos.add_parser("entidades", help="cruza clubes e jogadores entre as fontes")
     comandos.add_parser("warehouse", help="recria as tabelas no DuckDB")
     return parser
@@ -69,6 +77,12 @@ def _numero(valor: str | None, nome: str) -> int | None:
 
 def executar_coleta(args: argparse.Namespace) -> dict[str, int]:
     opcoes = {"atualizar": args.atualizar}
+    if args.fonte == "historico":
+        antigas = FootballCsvCollector(**opcoes).coletar()
+        recentes = OpenFootballTxtCollector(**opcoes).coletar()
+        return {f"{t} (footballcsv)": n for t, n in antigas.items()} | {
+            f"{t} (openfootball)": n for t, n in recentes.items()
+        }
     if args.fonte == "transfermarkt":
         return TransfermarktCollector(**opcoes).coletar()
     if args.fonte == "wikidata":
@@ -138,6 +152,55 @@ def imprimir_entidades(relatorio: dict) -> None:
     )
 
 
+def imprimir_base(resumo) -> None:
+    print("Jogos com placar por temporada (fonte: traz/usados):")
+    fontes = [c for c in resumo.columns if c != "jogos" and not c.endswith("_usados")]
+    for temporada, linha in resumo.iterrows():
+        partes = [f"{f} {linha[f]}/{linha[f + '_usados']}" for f in fontes if linha[f]]
+        print(f"  {temporada}: {linha['jogos']} jogos  ({', '.join(partes)})")
+
+
+def imprimir_simulacao(tabela) -> None:
+    colunas = (("titulo", "título"), ("g4", "G4"), ("g6", "G6"), ("sul_americana", "7º-12º"),
+               ("rebaixamento", "cai"), ("pontos_esperados", "pts esp."))
+    print(f"{'time':<22}{'pts':>5}{'J':>4}" + "".join(f"{r:>10}" for _, r in colunas))
+    for linha in tabela.to_dict("records"):
+        print(f"{str(linha['nome'])[:21]:<22}{linha['pontos']:>5}{linha['jogos']:>4}"
+              + "".join(f"{formatar(float(linha[c])):>10}" for c, _ in colunas))
+
+
+def executar_modelo(args: argparse.Namespace) -> None:
+    if args.acao == "simular" and args.rodada is None:
+        raise ErroColeta("Para simular, informe --rodada N (0 = antes da primeira rodada).")
+    jogos, linhas = base.carregar()
+    if args.acao == "treinar":
+        resumo, historico = treino.treinar(jogos)
+        treino.salvar(resumo, historico)
+        print(f"Modelo treinado com {resumo['jogos']} jogos até {resumo['ultimo_jogo']}.")
+        print(f"  Dixon-Coles: meia-vida de {resumo['meia_vida']} dias; "
+              f"mando {formatar(resumo['dixon_coles']['mando'])}; "
+              f"rho {formatar(resumo['dixon_coles']['rho'])}")
+        print(f"  Elo: K = {resumo['elo']['k']}, mando = {resumo['elo']['mando']}")
+    elif args.acao == "backtest":
+        fontes = base.resumo_por_fonte(jogos, linhas)
+        imprimir_base(fontes)
+        resultado = validacao.executar(jogos)
+        destino = validacao.salvar(resultado, fontes)
+        for m in resultado["metricas"]:
+            if m["temporada"] == "todas":
+                print(f"  {validacao.MODELOS[m['modelo']]:<24} log loss {formatar(m['log_loss'])}  "
+                      f"Brier {formatar(m['brier'])}  RPS {formatar(m['rps'])}")
+        print(f"Relatório: {destino}")
+    else:
+        temporada = args.temporada or int(jogos["temporada"].max())
+        meia_vida = validacao.Previsor(jogos).meia_vida(temporada)[0]
+        print(f"Temporada {temporada}, vista depois da rodada {args.rodada} "
+              f"({simulacao.SIMULACOES} simulações):")
+        imprimir_simulacao(
+            simulacao.simular_temporada(jogos, temporada, args.rodada, meia_vida)
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     # Saída redirecionada no Windows não tem todas as letras dos nomes de jogadores
     if hasattr(sys.stdout, "reconfigure"):
@@ -150,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {tabela}: {quantidade} linhas")
         elif args.comando == "fisico":
             imprimir_fisico(fisico.processar_partida(args.partida, fonte=args.fonte)[0])
+        elif args.comando == "modelo":
+            executar_modelo(args)
+            return 0
         elif args.comando == "entidades":
             imprimir_entidades(entidades.executar())
             return 0

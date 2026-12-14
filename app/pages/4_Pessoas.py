@@ -129,9 +129,14 @@ with aba_arbitros:
 
 with aba_dirigentes:
     dirigentes = consultar("SELECT * FROM fato_dirigente ORDER BY equipe, inicio DESC NULLS LAST")
-    st.warning(
-        f"O Wikidata registra poucos presidentes: {dirigentes['equipe_id'].nunique()} clubes têm "
-        "algum dado, muitos sem período."
+    total_clubes = consultar(
+        "SELECT count(*) AS n FROM dim_clube_wikidata WHERE tipo = 'clube'"
+    )["n"][0]
+    st.error(
+        f"**Cobertura muito baixa: esta lista não é confiável como cadastro.** Só "
+        f"{dirigentes['equipe_id'].nunique()} de {total_clubes} clubes têm algum presidente no "
+        "Wikidata, quase sempre sem datas. Um clube não aparecer (ou um nome antigo aparecer) "
+        "não quer dizer nada sobre quem preside hoje."
     )
     st.dataframe(
         pd.DataFrame(

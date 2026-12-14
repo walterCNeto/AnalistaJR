@@ -8,7 +8,7 @@ from analistajr.collectors import ErroColeta, StatsBombCollector
 
 def test_coleta_salva_bruto_e_bronze(criar, caminhos):
     coletor, _ = criar(StatsBombCollector, rotas_statsbomb())
-    assert coletor.coletar(43, 106) == {"partidas": 1, "clubes": 2, "jogadores": 2, "eventos": 6}
+    assert coletor.coletar(43, 106) == {"partidas": 1, "clubes": 2, "jogadores": 2, "eventos": 6, "escalacoes": 2}
     assert (caminhos.raw / "statsbomb" / "eventos_7.json").exists()
 
     base = caminhos.bronze / "statsbomb"

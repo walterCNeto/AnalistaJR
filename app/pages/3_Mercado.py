@@ -55,6 +55,7 @@ def mostrar_tabela(dados: pd.DataFrame):
         "valor_mercado_eur": "Valor de mercado",
         "valor_eur": "Valor do elenco",
         "jogadores": "Jogadores",
+        "situacao": "Situação",
         "com_valor": "Com valor informado",
     }
     st.dataframe(saida.rename(columns=nomes), hide_index=True, width="stretch")
@@ -119,7 +120,10 @@ with aba_jogador:
             st.write("Sem transferências registradas.")
         else:
             mostrar_tabela(transferencias)
-            st.caption("Datas futuras são movimentos já anunciados, como fim de empréstimo.")
+            st.caption(
+                "“Anunciada” = data posterior ao retrato dos dados (ex.: fim de empréstimo). "
+                "Essas não entram em totais nem rankings."
+            )
 
 with aba_brasil:
     total = consultar(
@@ -136,7 +140,7 @@ with aba_brasil:
 
     st.subheader("Maiores transferências de ou para clube brasileiro")
     desde = st.slider("A partir de", 2000, date.today().year, date.today().year - 2)
-    mostrar_tabela(consultar(mercado.TRANSFERENCIAS_BRASILEIRAS, [date.today(), desde]))
+    mostrar_tabela(consultar(mercado.TRANSFERENCIAS_BRASILEIRAS, [desde]))
     st.caption(
         "Clube brasileiro = clubes da Série A no conjunto e os que o Wikidata liga a um ID do "
         "Transfermarkt. Equipes de base e clubes sem esse ID podem ficar de fora."

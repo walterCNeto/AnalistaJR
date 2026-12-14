@@ -7,6 +7,7 @@ import duckdb
 import pyarrow.parquet as pq
 
 from analistajr import warehouse
+from analistajr import mercado
 from analistajr.collectors.transfermarkt import TransfermarktCollector
 from analistajr.esquemas import ESQUEMAS
 
@@ -141,3 +142,23 @@ def test_csv_faltando_e_sem_coluna_de_empresario(criar, caminhos, capsys):
     assert "aparicoes" not in total
     assert "appearances.csv" in capsys.readouterr().out
     assert ler(caminhos, "jogadores_mercado")[0]["empresario"] is None
+
+
+def test_transferencia_depois_do_retrato_fica_fora_dos_totais(criar, caminhos):
+    montar_csvs(caminhos)
+    arquivo = caminhos.manual / "transfermarkt" / "transfers.csv"
+    arquivo.write_text(
+        arquivo.read_text(encoding="utf-8")
+        + "1,2099-12-31,99/00,100,200,Clube Um,Clube Dois,9000000.000,2000000.000,João Silva\n",
+        encoding="utf-8",
+    )
+    coletor, _ = criar(TransfermarktCollector, {})
+    coletor.coletar()
+    warehouse.construir(caminhos)
+    with duckdb.connect(str(caminhos.banco), read_only=True) as conexao:
+        assert conexao.execute(
+            "SELECT anunciada FROM fato_transferencia ORDER BY data"
+        ).fetchall() == [(False,), (True,)]
+        assert conexao.execute(mercado.TOTAL_TRANSFERENCIAS_BRASILEIRAS).fetchone() == (1,)
+        maiores = conexao.execute(mercado.TRANSFERENCIAS_BRASILEIRAS, [2000]).fetchall()
+    assert [linha[4] for linha in maiores] == [1500000]

@@ -64,6 +64,13 @@ python -m analistajr coletar wikidata
 # Cruzar clubes e jogadores entre as fontes (rode depois das coletas)
 python -m analistajr entidades
 
+# Projeções do Brasileirão (rode `entidades` depois de `coletar historico`)
+python -m analistajr coletar historico      # Série A de 2003 a 2025
+python -m analistajr entidades
+python -m analistajr modelo treinar         # usado pela página Projeções
+python -m analistajr modelo backtest        # relatório em reports/ (~2 min)
+python -m analistajr modelo simular --rodada 19
+
 # Abrir o app
 streamlit run app/Home.py
 ```
@@ -124,6 +131,16 @@ por `fonte`. Para juntar fontes, use `id_analistajr` (preenchido por `entidades`
 não cobre todos os jogadores, veja [docs/FONTES.md](docs/FONTES.md).
 
 Nos placares, a prorrogação conta e a disputa de pênaltis fica em colunas separadas.
+
+## Modelos de projeção
+
+- **Elo**: nota por time, com vantagem de mando e peso maior para goleadas.
+- **Dixon-Coles**: força de ataque e defesa por time; jogos antigos pesam menos.
+- **Simulação**: 10.000 campeonatos sorteados a partir de qualquer rodada, com semente fixa.
+
+O backtest é fora do tempo: cada jogo é previsto só com o que veio antes. Os resultados
+e a calibragem ficam em `reports/`. A simulação não muda a força dos times ao longo do
+campeonato, por isso as chances das primeiras rodadas são mais seguras do que deveriam.
 
 ## Fontes, licenças e atribuição
 

@@ -19,6 +19,7 @@ VIEWS = {
     "fato_scout_cartola": ("scouts", None),  # um arquivo por rodada
     "fato_tracking_resumo": ("tracking_resumo", None),  # um arquivo por partida
     "fato_mapa_calor": ("mapa_calor", None),
+    "fato_escalacao": ("escalacoes", None),
     # Fase 3: mercado (transfermarkt-datasets)
     "dim_jogador_mercado": ("jogadores_mercado", None),
     "dim_clube_mercado": ("clubes_mercado", None),

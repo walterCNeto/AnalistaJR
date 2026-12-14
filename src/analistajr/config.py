@@ -38,6 +38,16 @@ class Caminhos:
         return self.dados / "mapeamentos"
 
     @property
+    def modelos(self) -> Path:
+        """Modelos treinados e números do backtest (recriados por `modelo`)."""
+        return self.dados / "modelos"
+
+    @property
+    def relatorios(self) -> Path:
+        """Relatórios em texto, ao lado da pasta de dados (vão para o git)."""
+        return self.dados.parent / "reports"
+
+    @property
     def banco(self) -> Path:
         return self.dados / "analistajr.duckdb"
 

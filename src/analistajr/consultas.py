@@ -11,6 +11,7 @@ NOMES_FONTES = {
     "football_data": "football-data.org",
     "cartola": "Cartola FC",
     "openfootball": "openfootball",
+    "footballcsv": "footballcsv (CC0)",
     "skillcorner": "SkillCorner Open Data",
     "metrica": "Metrica Sports",
     "pff": "PFF FC",

@@ -113,7 +113,8 @@ def _consultas(ler) -> dict:
                 {_id('from_club_id')} AS clube_origem_id, from_club_name AS clube_origem,
                 {_id('to_club_id')} AS clube_destino_id, to_club_name AS clube_destino,
                 TRY_CAST(transfer_fee AS DOUBLE) AS valor_transferencia_eur,
-                TRY_CAST(market_value_in_eur AS DOUBLE) AS valor_mercado_eur
+                TRY_CAST(market_value_in_eur AS DOUBLE) AS valor_mercado_eur,
+                coalesce({_data('transfer_date')} > DATE '{{retrato}}', false) AS anunciada
                 FROM {ler('transfers')}""",
         ),
         ("aparicoes", "snapshot"): (
@@ -191,12 +192,14 @@ class TransfermarktCollector(Collector):
             empresario = (
                 "nullif(agent_name, '')" if "agent_name" in colunas else "CAST(NULL AS VARCHAR)"
             )
+            retrato = self._retrato(arquivos).isoformat()
             # Só monta a consulta dos CSVs que existem
             consultas = _consultas(lambda nome: ler(nome) if nome in arquivos else f"<{nome}>")
             planos = []
             for destino, (origem, sql) in consultas.items():
                 necessarios = {origem} | ({"competitions"} if destino == ("clubes", "clubes") else set())
-                planos.append((destino, necessarios, sql.replace("{empresario}", empresario)))
+                sql = sql.replace("{empresario}", empresario).replace("{retrato}", retrato)
+                planos.append((destino, necessarios, sql))
             planos.append(
                 (
                     ("partidas", "snapshot"),
@@ -221,6 +224,12 @@ class TransfermarktCollector(Collector):
 
         self._registrar(arquivos, cobertura)
         return total
+
+    def _retrato(self, arquivos: dict[str, Path]) -> date:
+        """Data dos CSVs: o que vem depois dela ainda não tinha acontecido."""
+        if not arquivos:
+            return date.today()
+        return date.fromtimestamp(max(a.stat().st_mtime for a in arquivos.values()))
 
     def _copiar(self, conexao, sql: str, tabela: str, nome: str) -> int:
         pasta = self.caminhos.bronze / self.fonte / tabela
@@ -251,7 +260,7 @@ class TransfermarktCollector(Collector):
             return
         pasta = self.caminhos.bronze / self.fonte
         pasta.mkdir(parents=True, exist_ok=True)
-        retrato = date.fromtimestamp(max(a.stat().st_mtime for a in arquivos.values()))
+        retrato = self._retrato(arquivos)
         (pasta / "coleta.json").write_text(
             json.dumps({"referencia": retrato.isoformat()}), encoding="utf-8"
         )

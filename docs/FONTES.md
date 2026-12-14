@@ -121,9 +121,19 @@ Onde a taxa é baixa: a StatsBomb (Copa 2022) e a SkillCorner não informam data
 nascimento, e não há no transfermarkt-datasets escalação da Copa de 2022 nem da
 A-League nesses nomes abreviados. Esses jogadores ficam sem cruzamento.
 
+## Histórico do Brasileirão (fase 4)
+
+| Temporadas | Fonte | Formato | Licença |
+|---|---|---|---|
+| 2003–2017 | [footballcsv/cache.wfb](https://github.com/footballcsv/cache.wfb) | CSV | CC0 (domínio público) |
+| 2018–2025 | [openfootball/south-america](https://github.com/openfootball/south-america) | Football.TXT | CC0 (domínio público) |
+
+Na base dos modelos, cada jogo aparece uma vez (temporada, mandante, visitante). Quando
+duas fontes têm o mesmo jogo, vale a primeira de: football-data.org, transfermarkt,
+openfootball, footballcsv.
+
 ## Próximas fases (não implementadas)
 
 | Fase | Conteúdo | Conferir antes de começar |
 |---|---|---|
 | 4 | Súmulas da CBF | termos do site e formato dos PDFs |
-| 5 | Modelos de projeção | cobertura do cruzamento de jogadores |

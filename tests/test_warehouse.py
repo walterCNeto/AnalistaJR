@@ -26,6 +26,7 @@ def test_junta_as_quatro_fontes(criar, caminhos):
         "dim_jogador": 4,
         "fato_partida": 5,
         "fato_evento": 6,
+        "fato_escalacao": 2,
         "fato_scout_cartola": 2,
     }
     # Rodar de novo não duplica nada
