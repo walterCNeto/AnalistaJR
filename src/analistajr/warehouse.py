@@ -13,6 +13,8 @@ VIEWS = {
     "fato_partida": ("partidas", "fonte, partida_id"),
     "fato_evento": ("eventos", None),  # um arquivo por partida, sem repetição
     "fato_scout_cartola": ("scouts", None),  # um arquivo por rodada
+    "fato_tracking_resumo": ("tracking_resumo", None),  # um arquivo por partida
+    "fato_mapa_calor": ("mapa_calor", None),
 }
 
 TIPOS_SQL = {

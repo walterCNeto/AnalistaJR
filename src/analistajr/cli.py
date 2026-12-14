@@ -1,9 +1,9 @@
-"""Linha de comando: python -m analistajr coletar <fonte> | warehouse."""
+"""Linha de comando: python -m analistajr coletar <fonte> | fisico | warehouse."""
 
 import argparse
 import sys
 
-from analistajr import warehouse
+from analistajr import fisico, warehouse
 from analistajr.collectors import (
     CartolaCollector,
     ErroColeta,
@@ -12,8 +12,12 @@ from analistajr.collectors import (
     StatsBombCollector,
 )
 from analistajr.collectors.football_data import COMPETICOES
+from analistajr.collectors.metrica import MetricaCollector
+from analistajr.collectors.pff import PFFCollector
+from analistajr.collectors.skillcorner import SkillCornerCollector
+from analistajr.graficos import formatar
 
-FONTES = ("statsbomb", "football-data", "cartola", "openfootball")
+FONTES = ("statsbomb", "football-data", "cartola", "openfootball", *fisico.FONTES_TRACKING)
 
 
 def criar_parser() -> argparse.ArgumentParser:
@@ -33,6 +37,13 @@ def criar_parser() -> argparse.ArgumentParser:
     coletar.add_argument("--rodada", type=int, help="cartola: só esta rodada")
     coletar.add_argument("--atualizar", action="store_true", help="ignora o cache e baixa de novo")
 
+    coletar.add_argument("--partida", help="skillcorner, metrica (jogo1..3) e pff: só esta partida")
+    coletar.add_argument("--todas", action="store_true", help="skillcorner: todas as partidas (~2 GB)")
+
+    metricas = comandos.add_parser("fisico", help="métricas físicas de uma partida")
+    metricas.add_argument("--partida", required=True)
+    metricas.add_argument("--fonte", choices=fisico.FONTES_TRACKING)
+
     comandos.add_parser("warehouse", help="recria as tabelas no DuckDB")
     return parser
 
@@ -47,6 +58,12 @@ def _numero(valor: str | None, nome: str) -> int | None:
 
 def executar_coleta(args: argparse.Namespace) -> dict[str, int]:
     opcoes = {"atualizar": args.atualizar}
+    if args.fonte == "skillcorner":
+        return SkillCornerCollector(**opcoes).coletar(args.partida, args.todas)
+    if args.fonte == "metrica":
+        return MetricaCollector(**opcoes).coletar(args.partida)
+    if args.fonte == "pff":
+        return PFFCollector(**opcoes).coletar(args.partida)
     if args.fonte == "statsbomb":
         competicao = _numero(args.competicao, "--competicao")
         temporada = _numero(args.temporada, "--temporada")
@@ -65,13 +82,34 @@ def executar_coleta(args: argparse.Namespace) -> dict[str, int]:
     return OpenFootballCollector(**opcoes).coletar(args.competicao or "br.1", args.temporada)
 
 
+def imprimir_fisico(resumo: list[dict]) -> None:
+    colunas = (
+        ("minutos", "min"),
+        ("distancia_km", "dist km"),
+        ("distancia_alta_km", ">19,8 km"),
+        ("distancia_sprint_km", ">25,2 km"),
+        ("sprints", "sprints"),
+        ("vel_max_kmh", "máx km/h"),
+        ("pct_estimado", "% estim."),
+    )
+    print(f"{'jogador':<24}{'time':<26}" + "".join(f"{rotulo:>10}" for _, rotulo in colunas))
+    for linha in resumo:
+        valores = "".join(f"{formatar(linha[c]):>10}" for c, _ in colunas)
+        print(f"{linha['jogador'][:23]:<24}{str(linha['clube'])[:25]:<26}{valores}")
+
+
 def main(argv: list[str] | None = None) -> int:
+    # Saída redirecionada no Windows não tem todas as letras dos nomes de jogadores
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     args = criar_parser().parse_args(argv)
     try:
         if args.comando == "coletar":
             print(f"Coletando de {args.fonte}...")
             for tabela, quantidade in executar_coleta(args).items():
                 print(f"  {tabela}: {quantidade} linhas")
+        elif args.comando == "fisico":
+            imprimir_fisico(fisico.processar_partida(args.partida, fonte=args.fonte)[0])
         print("Tabelas no DuckDB:")
         for view, quantidade in warehouse.construir().items():
             print(f"  {view}: {quantidade} linhas")

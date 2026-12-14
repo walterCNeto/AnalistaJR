@@ -23,6 +23,11 @@ class Caminhos:
         return self.dados / "bronze"
 
     @property
+    def manual(self) -> Path:
+        """Arquivos que o usuário baixa à mão (ex.: PFF)."""
+        return self.dados / "manual"
+
+    @property
     def banco(self) -> Path:
         return self.dados / "analistajr.duckdb"
 

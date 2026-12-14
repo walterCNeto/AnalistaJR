@@ -12,6 +12,7 @@ dependencies = [
     "statsbombpy",
     "kloppy",
     "requests",
+    "numpy",
     "pandas",
     "pyarrow",
     "duckdb",

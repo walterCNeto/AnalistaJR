@@ -106,6 +106,55 @@ ESQUEMAS = {
             ("xg", DECIMAL),
         ]
     ),
+    # Rastreamento (fase 2)
+    "escalacoes_tracking": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("partida_id", TEXTO),
+            ("jogador_id", TEXTO),
+            ("jogador", TEXTO),
+            ("clube_id", TEXTO),
+            ("clube", TEXTO),
+            ("lado", TEXTO),
+            ("camisa", INTEIRO),
+            ("posicao", TEXTO),
+            ("titular", LOGICO),
+        ]
+    ),
+    "tracking_resumo": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("partida_id", TEXTO),
+            ("jogador_id", TEXTO),
+            ("jogador", TEXTO),
+            ("clube_id", TEXTO),
+            ("clube", TEXTO),
+            ("lado", TEXTO),
+            ("camisa", INTEIRO),
+            ("posicao", TEXTO),
+            ("titular", LOGICO),
+            ("minutos", DECIMAL),
+            ("distancia_km", DECIMAL),
+            ("distancia_alta_km", DECIMAL),
+            ("distancia_sprint_km", DECIMAL),
+            ("sprints", INTEIRO),
+            ("vel_max_kmh", DECIMAL),
+            ("x_medio", DECIMAL),
+            ("y_medio", DECIMAL),
+            ("pct_estimado", DECIMAL),
+        ]
+    ),
+    "mapa_calor": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("partida_id", TEXTO),
+            ("jogador_id", TEXTO),
+            ("clube_id", TEXTO),
+            ("coluna", INTEIRO),
+            ("linha", INTEIRO),
+            ("proporcao", DECIMAL),
+        ]
+    ),
     "scouts": pa.schema(
         [
             ("fonte", TEXTO),

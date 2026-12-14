@@ -85,6 +85,13 @@ class Collector:
         self._gravar(arquivo, resposta.content)
         return dados
 
+    def baixar_arquivo(self, url: str, nome: str) -> Path:
+        """Baixa um arquivo qualquer para data/raw/<fonte>/<nome>, com o mesmo cache."""
+        arquivo = self.caminhos.raw / self.fonte / nome
+        if self.atualizar or not arquivo.exists():
+            self._gravar(arquivo, self._requisitar(url, None, None).content)
+        return arquivo
+
     def _requisitar(self, url, params, headers):
         motivo, status = "sem resposta", None
         for tentativa in range(self.tentativas):
@@ -126,13 +133,17 @@ class Collector:
 
     def salvar_bronze(self, tabela: str, linhas: list[dict], particao: str) -> int:
         """Grava linhas em data/bronze/<fonte>/<tabela>/<particao>.parquet."""
-        pasta = self.caminhos.bronze / self.fonte / tabela
-        pasta.mkdir(parents=True, exist_ok=True)
-        destino = pasta / f"{particao}.parquet"
-        temporario = pasta / f"{particao}.parquet.tmp"
-        pq.write_table(pa.Table.from_pylist(linhas, schema=ESQUEMAS[tabela]), temporario)
-        temporario.replace(destino)
-        return len(linhas)
+        return salvar_parquet(self.caminhos, self.fonte, tabela, linhas, particao)
+
+
+def salvar_parquet(caminhos: Caminhos, fonte: str, tabela: str, linhas: list[dict], particao: str) -> int:
+    pasta = caminhos.bronze / fonte / tabela
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"{particao}.parquet"
+    temporario = pasta / f"{particao}.parquet.tmp"
+    pq.write_table(pa.Table.from_pylist(linhas, schema=ESQUEMAS[tabela]), temporario)
+    temporario.replace(destino)
+    return len(linhas)
 
 
 def texto(valor) -> str | None:
