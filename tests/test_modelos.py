@@ -175,6 +175,31 @@ def test_corte_da_rodada_e_jogo_adiado():
     assert base.fim_da_rodada(jogos, 2020, 1) == pd.Timestamp("2020-04-05")
 
 
+def test_rodada_partida_em_dois_blocos_tem_fim():
+    jogos = jogos_de([("04-01", "A", "B", 1, 0, 1), ("04-21", "C", "D", 1, 0, 1)])
+    assert base.fim_da_rodada(jogos, 2020, 1) == pd.Timestamp("2020-04-01")
+
+
+def test_simulacao_por_temporada_grava_e_retoma(caminhos):
+    linhas = [("01-01", "A", "B", 1, 0, 1), ("01-08", "B", "A", 2, 2, 2)]
+    jogos = pd.concat([jogos_de(linhas, t) for t in (2018, 2019, 2020)], ignore_index=True)
+    pasta = caminhos.modelos / "parciais"
+    avisos = []
+
+    def rodar():
+        previsor = validacao.Previsor(jogos, meias_vidas=(365,))
+        return validacao.simulacao_da_temporada(
+            previsor, 2020, {}, False, rodadas=(1,), n=100, amostras=3,
+            parciais=pasta, avisar=avisos.append,
+        )
+
+    primeira, segunda = rodar(), rodar()
+
+    assert len(list(pasta.glob("*.parquet"))) == 1
+    assert "já calculada" in avisos[-1]
+    pd.testing.assert_frame_equal(primeira, segunda)
+
+
 def test_backtest_completo_em_liga_sintetica(caminhos):
     """4 temporadas de 6 times: confere que tudo roda e que o relatório sai."""
     sorteio = np.random.default_rng(3)
@@ -194,12 +219,17 @@ def test_backtest_completo_em_liga_sintetica(caminhos):
     jogos = pd.concat(partes, ignore_index=True)
 
     resultado = validacao.executar(
-        jogos, temporadas=[2020, 2021], meias_vidas=(365,), n_simulacoes=200, avisar=lambda _: None
+        jogos, temporadas=[2020, 2021], meias_vidas=(365,), penalidades_mando=(10.0,),
+        temporadas_simulacao=[2020, 2021], n_simulacoes=200, amostras=5, avisar=lambda _: None,
     )
 
     assert {m["modelo"] for m in resultado["metricas"]} == set(validacao.MODELOS)
+    assert all(m["log_loss"] is None for m in resultado["metricas"] if m["modelo"] == "mandante")
+    assert len(resultado["comparacoes"]) == 6
+    assert {r["versao"] for r in resultado["validacao_simulacao"]["resumo"]} == {"estatica", "dinamica"}
     assert resultado["simulacao"]["temporada"] == 2021
     fontes = pd.DataFrame({"jogos": [30]}, index=[2021])
     destino = validacao.salvar(resultado, fontes, caminhos)
-    assert "## Métricas" in destino.read_text(encoding="utf-8")
+    texto = destino.read_text(encoding="utf-8")
+    assert "## Métricas" in texto and "## Simulação: estática × dinâmica" in texto
     assert (caminhos.modelos / "backtest.json").exists()

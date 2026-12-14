@@ -18,8 +18,9 @@ from analistajr.collectors.pff import PFFCollector
 from analistajr.collectors.skillcorner import SkillCornerCollector
 from analistajr.collectors.transfermarkt import TransfermarktCollector
 from analistajr.collectors.wikidata import WikidataCollector
+from analistajr.config import caminhos_padrao
 from analistajr.graficos import formatar
-from analistajr.modelos import base, simulacao, treino, validacao
+from analistajr.modelos import base, escolhas, oficial, simulacao, treino, validacao
 
 FONTES = (
     "statsbomb",
@@ -60,7 +61,10 @@ def criar_parser() -> argparse.ArgumentParser:
     modelo = comandos.add_parser("modelo", help="modelos de projeção do Brasileirão")
     modelo.add_argument("acao", choices=("treinar", "backtest", "simular"))
     modelo.add_argument("--rodada", type=int, help="simular: ponto de partida (0 = antes da 1ª)")
-    modelo.add_argument("--temporada", type=int, help="simular: padrão é a mais recente")
+    modelo.add_argument(
+        "--temporada", type=int,
+        help="simular: padrão é a mais recente; backtest: só calcula e grava a simulação dela",
+    )
 
     comandos.add_parser("entidades", help="cruza clubes e jogadores entre as fontes")
     comandos.add_parser("warehouse", help="recria as tabelas no DuckDB")
@@ -181,23 +185,41 @@ def executar_modelo(args: argparse.Namespace) -> None:
               f"mando {formatar(resumo['dixon_coles']['mando'])}; "
               f"rho {formatar(resumo['dixon_coles']['rho'])}")
         print(f"  Elo: K = {resumo['elo']['k']}, mando = {resumo['elo']['mando']}")
+    elif args.acao == "backtest" and args.temporada:
+        conferencia = oficial.conferir(jogos)
+        validacao.simulacao_da_temporada(
+            validacao.Previsor(jogos), args.temporada, conferencia["ajustes"],
+            escolhas.MANDO_POR_CLUBE, parciais=caminhos_padrao().modelos / "parciais",
+        )
     elif args.acao == "backtest":
         fontes = base.resumo_por_fonte(jogos, linhas)
         imprimir_base(fontes)
-        resultado = validacao.executar(jogos)
+        resultado = validacao.executar(
+            jogos, conferencia=oficial.conferir(jogos),
+            parciais=caminhos_padrao().modelos / "parciais",
+        )
         destino = validacao.salvar(resultado, fontes)
         for m in resultado["metricas"]:
             if m["temporada"] == "todas":
-                print(f"  {validacao.MODELOS[m['modelo']]:<24} log loss {formatar(m['log_loss'])}  "
+                perda = "—" if m["log_loss"] is None else formatar(m["log_loss"])
+                print(f"  {validacao.MODELOS[m['modelo']]:<32} log loss {perda}  "
                       f"Brier {formatar(m['brier'])}  RPS {formatar(m['rps'])}")
         print(f"Relatório: {destino}")
     else:
         temporada = args.temporada or int(jogos["temporada"].max())
-        meia_vida = validacao.Previsor(jogos).meia_vida(temporada)[0]
+        meia_vida, penalidade = treino.parametros_da_temporada(validacao.Previsor(jogos), temporada)
+        escolha = validacao._escolher_elo(jogos, temporada)
+        resumo = {
+            "meia_vida_simulacao": meia_vida,
+            "penalidade_mando_simulacao": penalidade,
+            "elo_simulacao": {"k": escolha["k"], "mando": escolha["mando"]},
+        }
         print(f"Temporada {temporada}, vista depois da rodada {args.rodada} "
-              f"({simulacao.SIMULACOES} simulações):")
+              f"({simulacao.SIMULACOES} simulações, versão {escolhas.SIMULACAO_PADRAO}):")
         imprimir_simulacao(
-            simulacao.simular_temporada(jogos, temporada, args.rodada, meia_vida)
+            treino.simular_tabela(
+                jogos, resumo, temporada, args.rodada, oficial.ajustes_salvos(temporada)
+            )
         )
 
 

@@ -5,8 +5,10 @@ anteriores. Dentro de T o teste anda rodada a rodada: cada jogo é previsto só
 com o que tinha acontecido antes do começo da rodada dele.
 """
 
+import hashlib
 import json
 from datetime import date
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -14,19 +16,25 @@ import pandas as pd
 
 from analistajr.config import Caminhos, caminhos_padrao
 from analistajr.graficos import formatar, grafico_de_calibragem
-from analistajr.modelos import base, elo, poisson, simulacao
+from analistajr.modelos import base, comparacao, elo, escolhas, poisson, simulacao
 
 MODELOS = {
-    "dixon_coles": "Dixon-Coles",
+    "dixon_coles": "Dixon-Coles (mando único)",
+    "dixon_coles_clube": "Dixon-Coles (mando por clube)",
     "elo": "Elo",
+    "ensemble": "Ensemble (Elo + Dixon-Coles)",
     "frequencias": "Frequências históricas",
     "mandante": "Mandante sempre vence",
 }
 BASELINES = ("frequencias", "mandante")
 TEMPORADAS_DE_TESTE = 3
-# "Mandante sempre vence" daria probabilidade zero a empates e derrotas, e a log
-# loss seria infinita: cada um desses resultados recebe 0,001
-CHANCE_MINIMA = 0.001
+# "Mandante sempre vence" dá probabilidade zero a empates e derrotas: a log loss
+# seria infinita, então ele só é comparado por Brier e RPS
+SEM_LOG_LOSS = ("mandante",)
+TEMPORADAS_DA_SIMULACAO = range(2018, 2027)
+# Por cenário no backtest; o app e `modelo simular` usam simulacao.SIMULACOES
+TRAJETORIAS_DO_BACKTEST = 2000
+EVENTOS = {"titulo": "Título", "g6": "G6", "rebaixamento": "Rebaixamento"}
 RODADAS_DA_SIMULACAO = (10, 19, 29)
 FAIXAS = 10
 
@@ -104,10 +112,12 @@ def calibragem(p: np.ndarray, y: np.ndarray, faixas: int = FAIXAS) -> pd.DataFra
     return pd.DataFrame(linhas)
 
 
-def prever_dixon_coles(jogos: pd.DataFrame, temporada: int, meia_vida: float) -> np.ndarray:
+def prever_dixon_coles(
+    jogos: pd.DataFrame, temporada: int, meia_vida: float, penalidade_mando: float | None = None
+) -> np.ndarray:
     """Probabilidades dos jogos da temporada, refazendo o modelo a cada corte."""
     corte = base.cortes(jogos)
-    treinador = poisson.Treinador(jogos, meia_vida)
+    treinador = poisson.Treinador(jogos, meia_vida, penalidade_mando=penalidade_mando)
     alvo = jogos[jogos["temporada"] == temporada]
     saida = pd.DataFrame(index=alvo.index, columns=range(3), dtype=float)
     for quando, grupo in alvo.groupby(corte[alvo.index]):
@@ -124,62 +134,36 @@ def _avaliaveis(jogos: pd.DataFrame) -> pd.Series:
 class Previsor:
     """Guarda o que já foi calculado: a validação de um ano é o teste do anterior."""
 
-    def __init__(self, jogos: pd.DataFrame, meias_vidas=poisson.MEIAS_VIDAS):
+    def __init__(self, jogos: pd.DataFrame, meias_vidas=poisson.MEIAS_VIDAS,
+                 penalidades_mando=poisson.PENALIDADES_MANDO):
         self.jogos, self.meias_vidas = jogos, meias_vidas
+        self.penalidades_mando = penalidades_mando
         self._feitas: dict = {}
 
-    def dixon_coles(self, temporada: int, meia_vida: float) -> np.ndarray:
-        chave = (temporada, meia_vida)
+    def dixon_coles(self, temporada: int, meia_vida: float, penalidade_mando: float | None = None):
+        chave = (temporada, meia_vida, penalidade_mando)
         if chave not in self._feitas:
-            self._feitas[chave] = prever_dixon_coles(self.jogos, temporada, meia_vida)
+            self._feitas[chave] = prever_dixon_coles(
+                self.jogos, temporada, meia_vida, penalidade_mando
+            )
         return self._feitas[chave]
 
-    def meia_vida(self, temporada: int) -> tuple[float, dict]:
-        """Escolhida pela log loss na temporada anterior à informada (validação)."""
-        validacao = temporada - 1
-        alvo = self.jogos[self.jogos["temporada"] == validacao]
+    def _validar(self, temporada: int, opcoes, prever) -> tuple:
+        """Escolhe pela log loss na temporada anterior à informada."""
+        alvo = self.jogos[self.jogos["temporada"] == temporada - 1]
         usar = _avaliaveis(alvo).to_numpy()
         perdas = {
-            mv: log_loss(self.dixon_coles(validacao, mv)[usar], resultados(alvo[usar]))
-            for mv in self.meias_vidas
+            o: log_loss(prever(temporada - 1, o)[usar], resultados(alvo[usar])) for o in opcoes
         }
         return min(perdas, key=perdas.get), perdas
 
+    def meia_vida(self, temporada: int) -> tuple[float, dict]:
+        return self._validar(temporada, self.meias_vidas, self.dixon_coles)
 
-def backtest_temporada(previsor: Previsor, temporada: int) -> tuple[dict, pd.DataFrame]:
-    """(parâmetros escolhidos, previsões dos quatro modelos) para uma temporada."""
-    jogos = previsor.jogos
-    meia_vida, _ = previsor.meia_vida(temporada)
-    ate_agora = jogos[jogos["temporada"] <= temporada]
-    treino = ((ate_agora["temporada"] < temporada) & _avaliaveis(ate_agora)).to_numpy()
-    y = resultados(ate_agora)
-
-    escolha = _escolher_elo(ate_agora, temporada)
-
-    teste = (ate_agora["temporada"] == temporada).to_numpy()
-    diferencas = elo.percorrer(ate_agora, escolha["k"], escolha["mando"], base.cortes(ate_agora))[0]
-    frequencias = np.bincount(y[treino], minlength=3) / treino.sum()
-    previsoes = {
-        "dixon_coles": previsor.dixon_coles(temporada, meia_vida),
-        "elo": elo.probabilidades(escolha["logistico"], diferencas[teste]),
-        "frequencias": np.tile(frequencias, (teste.sum(), 1)),
-        "mandante": np.tile([1 - 2 * CHANCE_MINIMA, CHANCE_MINIMA, CHANCE_MINIMA], (teste.sum(), 1)),
-    }
-    alvo = ate_agora[teste]
-    usar = _avaliaveis(alvo).to_numpy()
-    tabelas = []
-    for nome, p in previsoes.items():
-        tabela = pd.DataFrame(p[usar], columns=["p_casa", "p_empate", "p_fora"])
-        tabela["modelo"], tabela["temporada"] = nome, temporada
-        tabela["resultado"] = resultados(alvo[usar])
-        tabelas.append(tabela)
-    parametros = {
-        "meia_vida": meia_vida,
-        "k": escolha["k"],
-        "mando": escolha["mando"],
-        "frequencias": frequencias.tolist(),
-    }
-    return parametros, pd.concat(tabelas, ignore_index=True)
+    def penalidade_mando(self, temporada: int, meia_vida: float) -> tuple[float, dict]:
+        return self._validar(
+            temporada, self.penalidades_mando, lambda t, p: self.dixon_coles(t, meia_vida, p)
+        )
 
 
 def _escolher_elo(jogos: pd.DataFrame, temporada: int) -> dict:
@@ -188,95 +172,420 @@ def _escolher_elo(jogos: pd.DataFrame, temporada: int) -> dict:
     return elo.escolher_parametros(passado, resultados(passado), _avaliaveis(passado).to_numpy())
 
 
-def backtest_simulacao(previsor: Previsor, temporada: int, rodadas=RODADAS_DA_SIMULACAO,
-                       n: int = simulacao.SIMULACOES) -> dict:
+def backtest_temporada(previsor: Previsor, temporada: int) -> tuple[dict, dict]:
+    """(parâmetros escolhidos, probabilidades por modelo e os resultados) de uma temporada."""
     jogos = previsor.jogos
     meia_vida, _ = previsor.meia_vida(temporada)
-    real = simulacao.tabela_final(jogos, temporada)
-    rebaixados = real[real["posicao"] > len(real) - simulacao.REBAIXADOS]
-    campeao = real.iloc[0]
-    saida = {
-        "temporada": temporada,
-        "meia_vida": meia_vida,
-        "campeao_real": campeao["nome"],
-        "rebaixados_reais": rebaixados["nome"].tolist(),
-        "rodadas": [],
+    penalidade, _ = previsor.penalidade_mando(temporada, meia_vida)
+    ate_agora = jogos[jogos["temporada"] <= temporada]
+    treino = ((ate_agora["temporada"] < temporada) & _avaliaveis(ate_agora)).to_numpy()
+    y = resultados(ate_agora)
+    escolha = _escolher_elo(ate_agora, temporada)
+
+    teste = (ate_agora["temporada"] == temporada).to_numpy()
+    corte = base.cortes(ate_agora)
+    diferencas = elo.percorrer(ate_agora, escolha["k"], escolha["mando"], corte)[0]
+    frequencias = np.bincount(y[treino], minlength=3) / treino.sum()
+    alvo = ate_agora[teste]
+    usar = _avaliaveis(alvo).to_numpy()
+    previsoes = {
+        "dixon_coles": previsor.dixon_coles(temporada, meia_vida),
+        "dixon_coles_clube": previsor.dixon_coles(temporada, meia_vida, penalidade),
+        "elo": elo.probabilidades(escolha["logistico"], diferencas[teste]),
+        "frequencias": np.tile(frequencias, (teste.sum(), 1)),
+        "mandante": np.tile([1.0, 0.0, 0.0], (teste.sum(), 1)),
     }
-    ultima = jogos.loc[jogos["temporada"] == temporada, "rodada"].max()
-    for rodada in [r for r in rodadas if r <= ultima]:
-        previsao = simulacao.simular_temporada(jogos, temporada, rodada, meia_vida, n)
-        favorito = previsao.loc[previsao["titulo"].idxmax()]
-        caem = previsao.nlargest(simulacao.REBAIXADOS, "rebaixamento")
-        por_time = previsao.set_index("time")
-        erro = (por_time["pontos_esperados"] - real.set_index("time")["pontos"]).abs()
-        saida["rodadas"].append(
-            {
-                "rodada": rodada,
-                "campeao_previsto": favorito["nome"],
-                "chance_do_previsto": float(favorito["titulo"]),
-                "chance_do_campeao_real": float(por_time.at[campeao["time"], "titulo"]),
-                "rebaixados_previstos": [[r.nome, float(r.rebaixamento)] for r in caem.itertuples()],
-                "chance_dos_rebaixados_reais": [
-                    [r.nome, float(por_time.at[r.time, "rebaixamento"])] for r in rebaixados.itertuples()
-                ],
-                "rebaixados_acertados": int(caem["time"].isin(rebaixados["time"]).sum()),
-                "erro_medio_de_pontos": float(erro.mean()),
-            }
-        )
+    previsoes = {m: p[usar] for m, p in previsoes.items()}
+    previsoes["resultado"] = resultados(alvo[usar])
+    parametros = {
+        "meia_vida": meia_vida,
+        "penalidade_mando": penalidade,
+        "k": escolha["k"],
+        "mando": escolha["mando"],
+        "frequencias": frequencias.tolist(),
+    }
+    return parametros, previsoes
+
+
+def comparar_modelos(previsoes: dict, y: np.ndarray, pares: list[tuple[str, str]]) -> list[dict]:
+    """Bootstrap pareado e Diebold-Mariano da diferença entre cada par (a - b)."""
+    saida = []
+    for a, b in pares:
+        for metrica, perda in (("log_loss", comparacao.perda_log), ("rps", comparacao.perda_rps)):
+            da, db = perda(previsoes[a], y), perda(previsoes[b], y)
+            saida.append(
+                {"a": a, "b": b, "metrica": metrica}
+                | comparacao.bootstrap_pareado(da, db)
+                | comparacao.diebold_mariano(da, db)
+            )
     return saida
 
 
+def brier_da_simulacao(previsao: pd.DataFrame, real: pd.DataFrame) -> dict:
+    """Erro ao quadrado médio, entre os times, das chances de título, G6 e queda."""
+    posicao = real.set_index("time")["posicao"].loc[previsao["time"]].to_numpy()
+    aconteceu = {
+        "titulo": posicao == 1,
+        "g6": posicao <= simulacao.G6,
+        "rebaixamento": posicao > len(posicao) - simulacao.REBAIXADOS,
+    }
+    return {e: float(((previsao[e].to_numpy() - v) ** 2).mean()) for e, v in aconteceu.items()}
+
+
+def simulacao_da_temporada(
+    previsor: Previsor, temporada: int, ajustes: dict, por_clube: bool,
+    rodadas=RODADAS_DA_SIMULACAO, n: int = TRAJETORIAS_DO_BACKTEST,
+    amostras: int = poisson.AMOSTRAS_BOOTSTRAP, parciais: Path | None = None, avisar=print,
+) -> pd.DataFrame:
+    """Uma linha por time, rodada de partida e versão, com o resultado real ao lado.
+
+    Com `parciais`, grava um Parquet por temporada e reaproveita o que já existe
+    (o nome do arquivo muda se os dados ou a configuração mudarem).
+    """
+    jogos = previsor.jogos
+    do_ano = ajustes.get(str(temporada), {})
+    arquivo = None
+    if parciais:
+        ate = jogos[jogos["temporada"] <= temporada]
+        marca = json.dumps(
+            [len(ate), float(ate["gols_casa"].sum()), float(ate["gols_fora"].sum()), sorted(do_ano.items()),
+             list(rodadas), n, amostras, por_clube, list(previsor.meias_vidas),
+             list(previsor.penalidades_mando)]
+        )
+        resumo = hashlib.sha1(marca.encode()).hexdigest()[:10]
+        arquivo = parciais / f"simulacao_{temporada}_{resumo}.parquet"
+        if arquivo.exists():
+            avisar(f"  simulação de {temporada}: já calculada")
+            return pd.read_parquet(arquivo)
+
+    avisar(f"  simulação de {temporada}...")
+    meia_vida, _ = previsor.meia_vida(temporada)
+    penalidade = previsor.penalidade_mando(temporada, meia_vida)[0] if por_clube else None
+    escolha = _escolher_elo(jogos, temporada)
+    real = simulacao.tabela_final(jogos, temporada, do_ano).set_index("time")
+    ultima = jogos.loc[jogos["temporada"] == temporada, "rodada"].max()
+    partes = []
+    for rodada in [r for r in rodadas if r <= ultima]:
+        ponto = simulacao.Ponto(jogos, temporada, rodada, meia_vida, penalidade, do_ano)
+        versoes = {
+            "estatica": ponto.estatica(n),
+            "dinamica": ponto.dinamica(escolha["k"], escolha["mando"], n, amostras),
+        }
+        for versao, previsao in versoes.items():
+            previsao["temporada"], previsao["rodada"] = int(temporada), int(rodada)
+            previsao["versao"] = versao
+            previsao["posicao_real"] = real.loc[previsao["time"], "posicao"].to_numpy()
+            previsao["pontos_reais"] = real.loc[previsao["time"], "pontos"].to_numpy()
+            partes.append(previsao)
+    tabela = pd.concat(partes, ignore_index=True)
+    if arquivo:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        temporario = arquivo.with_suffix(".tmp")
+        tabela.to_parquet(temporario, index=False)
+        temporario.replace(arquivo)
+    return tabela
+
+
+def _real_de(previsao: pd.DataFrame) -> pd.DataFrame:
+    real = previsao[["time", "nome", "posicao_real", "pontos_reais"]]
+    real = real.rename(columns={"posicao_real": "posicao", "pontos_reais": "pontos"})
+    return real.sort_values("posicao").reset_index(drop=True)
+
+
+def validar_simulacao(previsor: Previsor, temporadas, ajustes: dict, por_clube: bool,
+                      **opcoes) -> dict:
+    """Simula cada temporada a partir de várias rodadas, nas duas versões."""
+    linhas, detalhes = [], []
+    for temporada in temporadas:
+        tabela = simulacao_da_temporada(previsor, temporada, ajustes, por_clube, **opcoes)
+        for (rodada, versao), previsao in tabela.groupby(["rodada", "versao"], sort=False):
+            previsao = previsao.reset_index(drop=True)
+            real = _real_de(previsao)
+            linhas.append(
+                {"temporada": int(temporada), "rodada": int(rodada), "versao": versao}
+                | brier_da_simulacao(previsao, real)
+            )
+            detalhes.append((temporada, int(rodada), versao, previsao, real))
+    tabela = pd.DataFrame(linhas)
+    colunas = list(EVENTOS)
+    por_rodada = tabela.groupby(["rodada", "versao"])[colunas].mean().reset_index()
+    geral = tabela.groupby("versao")[colunas].mean().reset_index()
+    geral.insert(0, "rodada", "todas")
+    resumo = pd.concat([por_rodada.astype({"rodada": str}), geral], ignore_index=True)
+    resumo["media"] = resumo[colunas].mean(axis=1)
+    return {"linhas": linhas, "resumo": resumo.to_dict("records"), "detalhes": detalhes}
+
+
+def resumo_de_um_ponto(rodada: int, previsao: pd.DataFrame, real: pd.DataFrame) -> dict:
+    """Campeão e rebaixados previstos x reais."""
+    campeao = real.iloc[0]
+    rebaixados = real[real["posicao"] > len(real) - simulacao.REBAIXADOS]
+    favorito = previsao.loc[previsao["titulo"].idxmax()]
+    caem = previsao.nlargest(simulacao.REBAIXADOS, "rebaixamento")
+    por_time = previsao.set_index("time")
+    erro = (por_time["pontos_esperados"] - real.set_index("time")["pontos"]).abs()
+    return {
+        "rodada": rodada,
+        "campeao_previsto": favorito["nome"],
+        "chance_do_previsto": float(favorito["titulo"]),
+        "chance_do_campeao_real": float(por_time.at[campeao["time"], "titulo"]),
+        "rebaixados_previstos": [[r.nome, float(r.rebaixamento)] for r in caem.itertuples()],
+        "chance_dos_rebaixados_reais": [
+            [r.nome, float(por_time.at[r.time, "rebaixamento"])] for r in rebaixados.itertuples()
+        ],
+        "rebaixados_acertados": int(caem["time"].isin(rebaixados["time"]).sum()),
+        "erro_medio_de_pontos": float(erro.mean()),
+    }
+
+
 def executar(jogos: pd.DataFrame, temporadas: list[int] | None = None,
-             meias_vidas=poisson.MEIAS_VIDAS, n_simulacoes: int = simulacao.SIMULACOES,
+             meias_vidas=poisson.MEIAS_VIDAS, penalidades_mando=poisson.PENALIDADES_MANDO,
+             temporadas_simulacao=None, n_simulacoes: int = TRAJETORIAS_DO_BACKTEST,
+             parciais: Path | None = None,
+             amostras: int = poisson.AMOSTRAS_BOOTSTRAP, conferencia: dict | None = None,
              avisar=print) -> dict:
-    temporadas = temporadas or base.temporadas_completas(jogos)[-TEMPORADAS_DE_TESTE:]
-    previsor = Previsor(jogos, meias_vidas)
-    parametros, previsoes = {}, []
+    completas = base.temporadas_completas(jogos)
+    temporadas = temporadas or completas[-TEMPORADAS_DE_TESTE:]
+    if temporadas_simulacao is None:
+        temporadas_simulacao = [t for t in completas if t in TEMPORADAS_DA_SIMULACAO]
+    conferencia = conferencia or {
+        "ajustes": {}, "divergencias": [], "conferidas": [], "sem_tabela": [],
+        "nao_identificados": [],
+    }
+    previsor = Previsor(jogos, meias_vidas, penalidades_mando)
+
+    parametros, por_temporada = {}, {}
     for temporada in temporadas:
         avisar(f"  backtest {temporada}...")
-        parametros[temporada], tabela = backtest_temporada(previsor, temporada)
-        previsoes.append(tabela)
-    previsoes = pd.concat(previsoes, ignore_index=True)
+        parametros[temporada], por_temporada[temporada] = backtest_temporada(previsor, temporada)
 
-    colunas = ["p_casa", "p_empate", "p_fora"]
+    y = np.concatenate([por_temporada[t]["resultado"] for t in temporadas])
+    previsoes = {
+        m: np.vstack([por_temporada[t][m] for t in temporadas])
+        for m in ("dixon_coles", "dixon_coles_clube", "elo", "frequencias", "mandante")
+    }
+    # Mando único ou por clube: fica o de menor log loss
+    por_clube = log_loss(previsoes["dixon_coles_clube"], y) < log_loss(previsoes["dixon_coles"], y)
+    dc = "dixon_coles_clube" if por_clube else "dixon_coles"
+    previsoes["ensemble"] = (previsoes["elo"] + previsoes[dc]) / 2
+
+    anos = np.concatenate([[t] * len(por_temporada[t]["resultado"]) for t in temporadas])
     linhas, calibragens = [], {}
-    for modelo, grupo in previsoes.groupby("modelo", sort=False):
-        for temporada, parte in [*grupo.groupby("temporada"), ("todas", grupo)]:
-            linhas.append(
-                {"modelo": modelo, "temporada": str(temporada)}
-                | metricas(parte[colunas].to_numpy(), parte["resultado"].to_numpy())
-            )
+    for modelo in MODELOS:
+        p = previsoes[modelo]
+        for temporada in [*temporadas, "todas"]:
+            quais = np.ones(len(y), bool) if temporada == "todas" else anos == temporada
+            m = metricas(p[quais], y[quais])
+            if modelo in SEM_LOG_LOSS:
+                m["log_loss"] = None
+            linhas.append({"modelo": modelo, "temporada": str(temporada)} | m)
         if modelo != "mandante":
-            calibragens[modelo] = calibragem(
-                grupo[colunas].to_numpy(), grupo["resultado"].to_numpy()
-            ).to_dict("records")
+            calibragens[modelo] = calibragem(p, y).to_dict("records")
 
-    avisar(f"  simulação da temporada {temporadas[-1]}...")
+    total = {m["modelo"]: m["log_loss"] for m in linhas if m["temporada"] == "todas"}
+    individual = min(("elo", dc), key=total.get)
+    outra = "dixon_coles" if por_clube else "dixon_coles_clube"
+    avisar("  comparações pareadas...")
+    comparacoes = comparar_modelos(
+        previsoes, y, [("elo", dc), ("ensemble", individual), (dc, outra)]
+    )
+
+    validacao_sim = validar_simulacao(
+        previsor, temporadas_simulacao, conferencia["ajustes"], por_clube,
+        n=n_simulacoes, amostras=amostras, parciais=parciais, avisar=avisar,
+    )
+    gerais = {r["versao"]: r["media"] for r in validacao_sim["resumo"] if r["rodada"] == "todas"}
+    melhor_simulacao = min(gerais, key=gerais.get)
+    ultima = max(temporadas_simulacao)
+    detalhes = validacao_sim.pop("detalhes")
+    real = next(d[4] for d in detalhes if d[0] == ultima)
+    caem = real[real["posicao"] > len(real) - simulacao.REBAIXADOS]
+
     return {
         "gerado_em": date.today().isoformat(),
+        "trajetorias": n_simulacoes,
+        "amostras_bootstrap": amostras,
         "temporadas": temporadas,
         "parametros": {str(t): p for t, p in parametros.items()},
         "metricas": linhas,
         "calibragem": calibragens,
-        "simulacao": backtest_simulacao(previsor, temporadas[-1], n=n_simulacoes),
+        "comparacoes": comparacoes,
+        "escolhas": {
+            "mando_por_clube": bool(por_clube),
+            "modelo_padrao": min(("elo", dc, "ensemble"), key=total.get).replace("_clube", ""),
+            "simulacao_padrao": melhor_simulacao,
+            "dixon_coles": dc,
+            "melhor_individual": individual,
+        },
+        "oficial": {k: v for k, v in conferencia.items() if k != "ajustes"},
+        "temporadas_simulacao": [int(t) for t in temporadas_simulacao],
+        "validacao_simulacao": validacao_sim,
+        "simulacao": {
+            "temporada": int(ultima),
+            "versao": melhor_simulacao,
+            "campeao_real": real.iloc[0]["nome"],
+            "rebaixados_reais": caem["nome"].tolist(),
+            "rodadas": [
+                resumo_de_um_ponto(d[1], d[3], d[4])
+                for d in detalhes
+                if d[0] == ultima and d[2] == melhor_simulacao
+            ],
+        },
     }
 
 
 def veredito(resultado: dict) -> dict:
-    """Algum dos dois modelos vence os dois baselines em log loss no total?"""
-    total = {m["modelo"]: m["log_loss"] for m in resultado["metricas"] if m["temporada"] == "todas"}
-    corte = min(total[b] for b in BASELINES)
-    vencedores = [m for m in ("dixon_coles", "elo") if total[m] < corte]
+    """Quais modelos vencem os baselines em log loss no total?"""
+    total = {
+        m["modelo"]: m["log_loss"]
+        for m in resultado["metricas"]
+        if m["temporada"] == "todas" and m["log_loss"] is not None
+    }
+    corte = min(total[b] for b in BASELINES if b in total)
+    vencedores = [m for m, v in total.items() if m not in BASELINES and v < corte]
     return {"vencem_os_baselines": vencedores, "melhor": min(total, key=total.get)}
 
 
 def _n(valor) -> str:
-    return formatar(float(valor))
+    return "—" if valor is None else formatar(float(valor))
+
+
+def _d(valor: float) -> str:
+    """Diferenças pequenas: sinal e 4 casas (com 3, quase todas virariam zero)."""
+    return f"{valor:+.4f}".replace(".", ",")
 
 
 def _tabela_md(cabecalho: list[str], linhas: list[list[str]]) -> str:
     marcas = ["---"] + ["---:"] * (len(cabecalho) - 1)
     return "\n".join(f"| {' | '.join(linha)} |" for linha in [cabecalho, marcas, *linhas])
+
+
+def _secao_comparacoes(resultado: dict) -> list[str]:
+    linhas = [
+        [
+            f"{MODELOS[c['a']]} − {MODELOS[c['b']]}",
+            "Log loss" if c["metrica"] == "log_loss" else "RPS",
+            _d(c["diferenca"]),
+            f"{_d(c['ic_inferior'])} a {_d(c['ic_superior'])}",
+            _n(c["estatistica"]),
+            _n(c["p_valor"]),
+        ]
+        for c in resultado["comparacoes"]
+    ]
+    return [
+        "## Comparação pareada (mesmos jogos)",
+        f"Negativo = o primeiro errou menos. Bootstrap por jogo com {comparacao.REAMOSTRAGENS} "
+        f"reamostragens (semente {comparacao.SEMENTE}); DM = Diebold-Mariano com correção de "
+        "Harvey-Leybourne-Newbold. Diferenças com 4 casas.",
+        _tabela_md(["Comparação", "Métrica", "Diferença", "IC 95%", "DM", "p"], linhas),
+        "“Melhor individual” e a versão do Dixon-Coles usada no ensemble foram definidos pela "
+        "própria log loss de teste, o que favorece um pouco quem foi escolhido.",
+    ]
+
+
+def _secao_mando(resultado: dict) -> list[str]:
+    total = {m["modelo"]: m for m in resultado["metricas"] if m["temporada"] == "todas"}
+    linhas = []
+    for modelo in ("dixon_coles", "dixon_coles_clube"):
+        faixa = next(
+            (f for f in resultado["calibragem"][modelo] if abs(f["de"] - 0.5) < 1e-9), None
+        )
+        linha = [MODELOS[modelo], _n(total[modelo]["log_loss"]), _n(total[modelo]["rps"])]
+        if faixa:
+            linha += [
+                str(faixa["n"]), _n(faixa["previsto"]), _n(faixa["observado"]),
+                f"{_n(faixa['ic_inferior'])} a {_n(faixa['ic_superior'])}",
+            ]
+        else:
+            linha += ["0", "—", "—", "—"]
+        linhas.append(linha)
+    penalidades = ", ".join(
+        f"{t}: {p['penalidade_mando']:g}" for t, p in resultado["parametros"].items()
+    )
+    return [
+        "## Mando único × mando por clube",
+        _tabela_md(
+            ["Versão", "Log loss", "RPS", "n (0,500–0,600)", "Previsto", "Observado", "IC 95%"],
+            linhas,
+        ),
+        f"Penalização L2 do desvio de cada clube, escolhida na temporada anterior: {penalidades}. "
+        f"**Menor log loss: {MODELOS[resultado['escolhas']['dixon_coles']]}.**",
+    ]
+
+
+def _secao_oficial(oficial: dict) -> list[str]:
+    partes = [
+        "## Tabela oficial × soma dos resultados",
+        "Conferidas (football-data.org): "
+        + (", ".join(map(str, oficial["conferidas"])) or "nenhuma")
+        + ". Sem tabela oficial disponível no plano gratuito: "
+        + (", ".join(map(str, oficial["sem_tabela"])) or "nenhuma")
+        + " (nelas vale a soma dos resultados).",
+    ]
+    if oficial["nao_identificados"]:
+        partes.append("Times não identificados: " + "; ".join(oficial["nao_identificados"]) + ".")
+    if not oficial["divergencias"]:
+        return partes + ["**Nenhuma divergência** nas temporadas conferidas."]
+    return partes + [
+        _tabela_md(
+            ["Temporada", "Time", "Pontos oficiais", "Calculados", "Jogos oficiais",
+             "Jogos calculados", "Aplicada"],
+            [
+                [str(d["temporada"]), d["time"], str(d["pontos_oficiais"]),
+                 str(d["pontos_calculados"]), str(d["jogos_oficiais"]), str(d["jogos_calculados"]),
+                 "sim" if d["aplicada"] else "não"]
+                for d in oficial["divergencias"]
+            ],
+        )
+    ]
+
+
+def _secao_simulacao(resultado: dict) -> list[str]:
+    anos = resultado["temporadas_simulacao"]
+    nomes = {"estatica": "Estática", "dinamica": "Dinâmica com incerteza"}
+    s = resultado["simulacao"]
+    partes = [
+        "## Simulação: estática × dinâmica",
+        f"Temporadas {min(anos)} a {max(anos)} ({len(anos)}), **{resultado['trajetorias']} trajetórias "
+        f"por cenário** neste backtest (o app e `modelo simular` usam {simulacao.SIMULACOES}), "
+        f"semente {simulacao.SEMENTE}. Brier médio entre os times (menor é melhor). A dinâmica "
+        "atualiza o Elo a cada jogo simulado; a mudança da diferença de Elo desde o ponto de "
+        "partida ajusta os gols esperados do Dixon-Coles (inclinação medida nesse ponto), e cada "
+        f"trajetória usa um de {resultado['amostras_bootstrap']} reajustes por bootstrap dos jogos. "
+        "O Dixon-Coles não é reajustado dentro da trajetória (seriam milhões de reajustes) e o "
+        "Elo em si não é reamostrado.",
+        _tabela_md(
+            ["A partir da rodada", "Versão", "Título", "G6", "Rebaixamento", "Média"],
+            [
+                [str(r["rodada"]), nomes[r["versao"]], *[_n(r[e]) for e in EVENTOS], _n(r["media"])]
+                for r in resultado["validacao_simulacao"]["resumo"]
+            ],
+        ),
+        f"**Menor média geral: {nomes[resultado['escolhas']['simulacao_padrao']].lower()}.** "
+        f"São só {len(anos)} temporadas: diferenças pequenas podem ser acaso.",
+        f"## Temporada {s['temporada']} (simulação {nomes[s['versao']].lower()})",
+        f"Campeão real: **{s['campeao_real']}**. Rebaixados reais: "
+        f"**{', '.join(s['rebaixados_reais'])}**.",
+        _tabela_md(
+            ["A partir da rodada", "Campeão previsto (chance)", "Chance do campeão real",
+             "Rebaixados acertados", "Erro médio de pontos"],
+            [
+                [str(r["rodada"]), f"{r['campeao_previsto']} ({_n(r['chance_do_previsto'])})",
+                 _n(r["chance_do_campeao_real"]),
+                 f"{r['rebaixados_acertados']} de {simulacao.REBAIXADOS}",
+                 _n(r["erro_medio_de_pontos"])]
+                for r in s["rodadas"]
+            ],
+        ),
+    ]
+    for r in s["rodadas"]:
+        previstos = ", ".join(f"{n} ({_n(p)})" for n, p in r["rebaixados_previstos"])
+        reais = ", ".join(f"{n} ({_n(p)})" for n, p in r["chance_dos_rebaixados_reais"])
+        partes.append(
+            f"- **Rodada {r['rodada']}** — previstos para cair: {previstos}. "
+            f"Chance que os rebaixados reais tinham: {reais}."
+        )
+    return partes
 
 
 def relatorio(resultado: dict, resumo_fontes: pd.DataFrame, imagem: str) -> str:
@@ -286,7 +595,7 @@ def relatorio(resultado: dict, resumo_fontes: pd.DataFrame, imagem: str) -> str:
         f"# Backtest dos modelos ({resultado['gerado_em']})",
         f"Brasileirão Série A, temporadas de teste: {temporadas}. Cada jogo é previsto só com o "
         "que tinha acontecido antes da rodada dele.",
-        "**Vencem os dois baselines em log loss:** "
+        "**Vencem o baseline de frequências em log loss:** "
         + (", ".join(MODELOS[m] for m in v["vencem_os_baselines"]) or "nenhum modelo")
         + f". Menor log loss no total: {MODELOS[v['melhor']]}.",
         "## Métricas (menor é melhor, exceto acerto)",
@@ -298,11 +607,17 @@ def relatorio(resultado: dict, resumo_fontes: pd.DataFrame, imagem: str) -> str:
                 for m in resultado["metricas"]
             ],
         ),
-        "“Mandante sempre vence” recebe 0,001 para empate e para derrota; sem isso a log loss "
-        "seria infinita.",
+        "“Mandante sempre vence” não tem log loss: ele dá chance zero a empate e derrota, e um "
+        "único desses jogos torna a log loss infinita (qualquer valor posto no lugar do zero "
+        "seria arbitrário e mandaria no número). Ele é comparado por Brier e RPS.",
+    ]
+    partes += _secao_comparacoes(resultado)
+    partes += _secao_mando(resultado)
+    partes += [
         "## Parâmetros escolhidos (só com dados anteriores a cada temporada)",
         _tabela_md(
-            ["Temporada", "Meia-vida (dias)", "K do Elo", "Mando do Elo", "Freq. casa", "Freq. empate", "Freq. fora"],
+            ["Temporada", "Meia-vida (dias)", "K do Elo", "Mando do Elo", "Freq. casa",
+             "Freq. empate", "Freq. fora"],
             [
                 [t, str(p["meia_vida"]), str(p["k"]), str(p["mando"]), *map(_n, p["frequencias"])]
                 for t, p in resultado["parametros"].items()
@@ -323,43 +638,34 @@ def relatorio(resultado: dict, resumo_fontes: pd.DataFrame, imagem: str) -> str:
                 ],
             ),
         ]
-    s = resultado["simulacao"]
+    partes += _secao_simulacao(resultado)
+    partes += _secao_oficial(resultado["oficial"])
+
+    em_uso = {
+        "mando_por_clube": escolhas.MANDO_POR_CLUBE,
+        "modelo_padrao": escolhas.MODELO_PADRAO,
+        "simulacao_padrao": escolhas.SIMULACAO_PADRAO,
+    }
+    diferentes = [k for k, valor in em_uso.items() if resultado["escolhas"][k] != valor]
+    aviso = (
+        f" **Atenção: este backtest sugere outro valor para {', '.join(diferentes)}.**"
+        if diferentes
+        else " São os que este backtest indica."
+    )
+    fontes = [c for c in resumo_fontes.columns if c != "jogos" and not c.endswith("_usados")]
     partes += [
-        f"## Simulação da temporada {s['temporada']}",
-        f"Dixon-Coles com meia-vida de {s['meia_vida']} dias, {simulacao.SIMULACOES} simulações, "
-        f"semente {simulacao.SEMENTE}. Campeão real: **{s['campeao_real']}**. Rebaixados reais: "
-        f"**{', '.join(s['rebaixados_reais'])}**.",
-        _tabela_md(
-            ["A partir da rodada", "Campeão previsto (chance)", "Chance do campeão real",
-             "Rebaixados acertados", "Erro médio de pontos"],
-            [
-                [str(r["rodada"]), f"{r['campeao_previsto']} ({_n(r['chance_do_previsto'])})",
-                 _n(r["chance_do_campeao_real"]), f"{r['rebaixados_acertados']} de {simulacao.REBAIXADOS}",
-                 _n(r["erro_medio_de_pontos"])]
-                for r in s["rodadas"]
-            ],
-        ),
-    ]
-    for r in s["rodadas"]:
-        previstos = ", ".join(f"{n} ({_n(p)})" for n, p in r["rebaixados_previstos"])
-        reais = ", ".join(f"{n} ({_n(p)})" for n, p in r["chance_dos_rebaixados_reais"])
-        partes.append(
-            f"- **Rodada {r['rodada']}** — previstos para cair: {previstos}. "
-            f"Chance que os rebaixados reais tinham: {reais}."
-        )
-    partes += [
-        "Na simulação a força dos times fica parada até o fim do campeonato, então as chances "
-        "das rodadas iniciais tendem a ser mais seguras do que deveriam. Três pontos de partida "
-        "de uma única temporada não bastam para medir a calibragem da simulação.",
+        "## Padrões em uso no app e na linha de comando",
+        f"Dixon-Coles com mando {'por clube' if escolhas.MANDO_POR_CLUBE else 'único'}; "
+        f"vitória/empate/derrota: {escolhas.MODELO_PADRAO}; simulação "
+        f"{'dinâmica' if escolhas.SIMULACAO_PADRAO == 'dinamica' else 'estática'}." + aviso,
         "## Base de partidas",
         "Para cada fonte: jogos com placar que ela traz / quantos foram usados dela "
         "(as demais cópias são descartadas).",
         _tabela_md(
-            ["Temporada", "Jogos", *[c for c in resumo_fontes.columns if c != "jogos" and not c.endswith("_usados")]],
+            ["Temporada", "Jogos", *fontes],
             [
                 [str(t), str(linha["jogos"])]
-                + [f"{linha[c]} / {linha[c + '_usados']}" for c in resumo_fontes.columns
-                   if c != "jogos" and not c.endswith("_usados")]
+                + [f"{linha[c]} / {linha[c + '_usados']}" for c in fontes]
                 for t, linha in resumo_fontes.iterrows()
             ],
         ),

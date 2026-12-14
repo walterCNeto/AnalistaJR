@@ -90,10 +90,14 @@ def grafico_de_calibragem(tabelas: dict[str, pd.DataFrame]):
 
     Na diagonal, o que o modelo disse é o que aconteceu.
     """
+    colunas = min(3, len(tabelas))
+    linhas = -(-len(tabelas) // colunas)
     figura, eixos = plt.subplots(
-        1, len(tabelas), figsize=(4 * len(tabelas), 4), sharex=True, sharey=True, squeeze=False
+        linhas, colunas, figsize=(4 * colunas, 4 * linhas), sharex=True, sharey=True, squeeze=False
     )
-    for eixo, (nome, t) in zip(eixos[0], tabelas.items()):
+    for eixo in eixos.flat[len(tabelas):]:
+        eixo.set_visible(False)
+    for eixo, (nome, t) in zip(eixos.flat, tabelas.items()):
         eixo.plot([0, 1], [0, 1], color="#999999", linewidth=1, linestyle="--")
         erros = [(t["observado"] - t["ic_inferior"]).clip(0), (t["ic_superior"] - t["observado"]).clip(0)]
         eixo.errorbar(
@@ -107,7 +111,10 @@ def grafico_de_calibragem(tabelas: dict[str, pd.DataFrame]):
         eixo.set_aspect("equal")
         eixo.spines[["top", "right"]].set_visible(False)
         eixo.grid(color="#dddddd", linewidth=0.5)
-    eixos[0][0].set_ylabel("Frequência que aconteceu")
+    for eixo in eixos[:, 0]:
+        eixo.set_ylabel("Frequência que aconteceu")
+    for eixo in eixos.flat:
+        eixo.tick_params(labelbottom=True)
     figura.tight_layout()
     return figura
 

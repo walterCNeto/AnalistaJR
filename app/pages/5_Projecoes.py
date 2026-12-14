@@ -11,9 +11,27 @@ from analistajr.collectors.base import ErroColeta
 from analistajr.config import caminhos_padrao
 from analistajr.consultas import legenda_coleta
 from analistajr.graficos import formatar, grafico_de_calibragem, matriz_de_placares
-from analistajr.modelos import base, elo, poisson, simulacao, treino, validacao
+from analistajr.modelos import base, escolhas, oficial, treino, validacao
 
 st.set_page_config(page_title="AnalistaJR · Projeções", page_icon="🔮", layout="wide")
+
+
+NOMES_DOS_MODELOS = {"elo": "Elo", "dixon_coles": "modelo de gols (Dixon-Coles)",
+                     "ensemble": "média de Elo e Dixon-Coles"}
+
+
+def frase_da_diferenca(c: dict) -> str:
+    """O intervalo de confiança da diferença entre dois modelos, em uma frase."""
+    a, b = validacao.MODELOS[c["a"]], validacao.MODELOS[c["b"]]
+    faixa = " e ".join(f"{v:+.4f}".replace(".", ",") for v in (c["ic_inferior"], c["ic_superior"]))
+    if c["ic_inferior"] <= 0 <= c["ic_superior"]:
+        conclusao = "empate técnico: não dá para dizer qual é melhor"
+    else:
+        conclusao = f"{a if c['diferenca'] < 0 else b} errou menos, e não parece ser só sorte"
+    return (
+        f"**{a}** contra **{b}**: {conclusao} (a diferença de log loss fica entre {faixa}, "
+        "com 95% de confiança)."
+    )
 
 
 def porcento(valor: float) -> str:
@@ -26,14 +44,18 @@ def carregar_jogos(versao: float) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner="Simulando 10.000 campeonatos...")
-def simular(versao: float, temporada: int, rodada: int, meia_vida: float) -> pd.DataFrame:
-    return simulacao.simular_temporada(carregar_jogos(versao), temporada, rodada, meia_vida)
+def simular(versao: float, temporada: int, rodada: int, resumo: dict) -> pd.DataFrame:
+    return treino.simular_tabela(
+        carregar_jogos(versao), resumo, temporada, rodada, oficial.ajustes_salvos(temporada)
+    )
 
 
 st.title("🔮 Projeções do Brasileirão")
 caminhos = caminhos_padrao()
 try:
     modelo = treino.carregar(caminhos)
+    if "elo_simulacao" not in modelo:
+        raise ErroColeta("O modelo foi treinado por uma versão antiga. Treine de novo.")
 except ErroColeta as erro:
     st.info(str(erro))
     st.code(
@@ -69,15 +91,20 @@ with jogo:
         st.warning("Escolha dois times diferentes.")
     else:
         matriz = treino.modelo_de_placares(modelo).matriz(casa, fora)
-        chances = poisson.resultado_da_matriz(matriz)
+        opinioes = treino.probabilidades_padrao(modelo, casa, fora)
+        chances = opinioes["padrao"]
         rotulos = (f"{nome(casa)} vence", "Empate", f"{nome(fora)} vence")
         for coluna, rotulo, chance in zip(st.columns(3), rotulos, chances):
             coluna.metric(rotulo, porcento(chance))
-        diferenca = times[casa]["elo"] + modelo["elo"]["mando"] - times[fora]["elo"]
-        outro = elo.probabilidades(modelo["elo"]["logistico"], np.array([diferenca]))[0]
+        outras = [
+            f"{NOMES_DOS_MODELOS[m]}: " + " / ".join(porcento(c) for c in opinioes[m])
+            for m in NOMES_DOS_MODELOS
+            if m != escolhas.MODELO_PADRAO
+        ]
         st.caption(
-            "Esses números são do modelo de gols (Dixon-Coles). Uma segunda opinião, do Elo: "
-            + ", ".join(f"{r}: {porcento(c)}" for r, c in zip(rotulos, outro)) + "."
+            f"Números de cima: {NOMES_DOS_MODELOS[escolhas.MODELO_PADRAO]}, o que errou menos no "
+            f"teste. Outras opiniões (casa / empate / visitante) — {'; '.join(outras)}. "
+            "Os placares abaixo vêm do modelo de gols."
         )
 
         st.subheader("Placares mais prováveis")
@@ -109,7 +136,7 @@ with tabela:
             "O computador finge que só conhece os jogos até essa rodada e joga o resto do "
             "campeonato 10.000 vezes."
         )
-        previsao = simular(versao, temporada, rodada, modelo["meia_vida_simulacao"])
+        previsao = simular(versao, temporada, rodada, modelo)
         mostrar = pd.DataFrame(
             {
                 "Time": previsao["nome"],
@@ -126,8 +153,13 @@ with tabela:
         st.dataframe(mostrar, hide_index=True, height=740)
         st.caption(
             "As vagas reais podem mudar quando o campeão de uma copa já está no G6. "
-            "A força dos times fica parada na simulação, então surpresas são mais comuns "
-            "do que os números mostram."
+            + (
+                "Em cada campeonato sorteado, quem ganha vai ficando mais forte e o computador "
+                "também admite que pode ter medido mal os times."
+                if escolhas.SIMULACAO_PADRAO == "dinamica"
+                else "A força dos times fica parada na simulação, então surpresas são mais "
+                "comuns do que os números mostram."
+            )
         )
 
 with acerta:
@@ -147,7 +179,10 @@ with acerta:
             pd.DataFrame(
                 {
                     "Quem palpitou": [validacao.MODELOS[m["modelo"]] for m in total],
-                    "Log loss": [formatar(float(m["log_loss"])) for m in total],
+                    "Log loss": [
+                        "—" if m["log_loss"] is None else formatar(float(m["log_loss"]))
+                        for m in total
+                    ],
                     "Brier": [formatar(float(m["brier"])) for m in total],
                     "RPS": [formatar(float(m["rps"])) for m in total],
                     "Acertou o resultado": [porcento(m["acerto"]) for m in total],
@@ -162,9 +197,19 @@ with acerta:
             "(menor é melhor).\n"
             "- **Acertou o resultado:** quantas vezes o resultado mais provável foi o que aconteceu."
         )
+        st.caption("Quem sempre diz “a casa vence” não tem log loss: seria um castigo infinito.")
+        comparacoes = [c for c in resultado.get("comparacoes", []) if c["metrica"] == "log_loss"]
+        if comparacoes:
+            st.subheader("A diferença entre eles é de verdade?")
+            for c in comparacoes[:2]:
+                st.markdown("- " + frase_da_diferenca(c))
         st.subheader("Quando ele diz 60%, acontece 60%?")
         figura = grafico_de_calibragem(
-            {validacao.MODELOS[m]: pd.DataFrame(l) for m, l in resultado["calibragem"].items()}
+            {
+                validacao.MODELOS[m]: pd.DataFrame(l)
+                for m, l in resultado["calibragem"].items()
+                if m != ("dixon_coles" if escolhas.MANDO_POR_CLUBE else "dixon_coles_clube")
+            }
         )
         st.pyplot(figura)
         plt.close(figura)

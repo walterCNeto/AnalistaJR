@@ -79,7 +79,14 @@ def fim_da_rodada(jogos: pd.DataFrame, temporada: int, rodada: int) -> pd.Timest
     datas = da_temporada.loc[da_temporada["rodada"] == rodada, "data"]
     if datas.empty:
         raise ErroColeta(f"A temporada {temporada} não tem a rodada {rodada}.")
-    return datas[(datas - datas.median()).abs() <= pd.Timedelta(days=JANELA_RODADA_DIAS)].max()
+    janela = pd.Timedelta(days=JANELA_RODADA_DIAS)
+    bloco = datas[(datas - datas.median()).abs() <= janela]
+    if bloco.empty:
+        # Rodada partida em dois blocos: a mediana cai no vão. Vale o bloco da
+        # data central que existe de fato (a primeira das duas)
+        central = datas.sort_values().iloc[(len(datas) - 1) // 2]
+        bloco = datas[(datas - central).abs() <= janela]
+    return bloco.max()
 
 
 def temporadas_completas(jogos: pd.DataFrame) -> list[int]:

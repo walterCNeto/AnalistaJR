@@ -68,7 +68,7 @@ python -m analistajr entidades
 python -m analistajr coletar historico      # Série A de 2003 a 2025
 python -m analistajr entidades
 python -m analistajr modelo treinar         # usado pela página Projeções
-python -m analistajr modelo backtest        # relatório em reports/ (~2 min)
+python -m analistajr modelo backtest        # relatório em reports/ (~10 min)
 python -m analistajr modelo simular --rodada 19
 
 # Abrir o app
@@ -136,11 +136,19 @@ Nos placares, a prorrogação conta e a disputa de pênaltis fica em colunas sep
 
 - **Elo**: nota por time, com vantagem de mando e peso maior para goleadas.
 - **Dixon-Coles**: força de ataque e defesa por time; jogos antigos pesam menos.
-- **Simulação**: 10.000 campeonatos sorteados a partir de qualquer rodada, com semente fixa.
+- **Ensemble** (padrão): média das probabilidades de Elo e Dixon-Coles.
+- **Simulação** (padrão: dinâmica): campeonatos sorteados a partir de qualquer rodada; o Elo
+  de cada campeonato muda a cada jogo e os parâmetros vêm de 200 reajustes por bootstrap.
+  O app usa 10.000 trajetórias; o backtest, 2.000 por cenário.
 
-O backtest é fora do tempo: cada jogo é previsto só com o que veio antes. Os resultados
-e a calibragem ficam em `reports/`. A simulação não muda a força dos times ao longo do
-campeonato, por isso as chances das primeiras rodadas são mais seguras do que deveriam.
+O backtest é fora do tempo: cada jogo é previsto só com o que veio antes. O relatório em
+`reports/` traz métricas, intervalos de confiança das diferenças entre modelos, calibragem,
+a validação da simulação (2018 a 2026) e a conferência com a tabela oficial. As diferenças
+entre Elo, Dixon-Coles e ensemble são pequenas e não têm significância estatística.
+
+Os padrões ficam em `src/analistajr/modelos/escolhas.py`. A validação da simulação grava
+uma parcial por temporada em `data/modelos/parciais/`; se o backtest parar no meio, rode de
+novo que ele retoma (`modelo backtest --temporada 2021` calcula só uma).
 
 ## Fontes, licenças e atribuição
 

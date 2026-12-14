@@ -15,6 +15,9 @@ from scipy.optimize import minimize
 from scipy.special import gammaln
 
 MEIAS_VIDAS = (180, 365, 730, 1460)
+# Força da penalização L2 do desvio de mando de cada clube (maior = mais perto do mando global)
+PENALIDADES_MANDO = (3.0, 10.0, 30.0, 100.0)
+AMOSTRAS_BOOTSTRAP = 200
 MAXIMO_DE_GOLS = 10
 # Puxa levemente cada força para o seu ponto de partida (média ou "recém-promovido")
 PENALIDADE = 1.0
@@ -31,6 +34,12 @@ class Modelo:
     defesa: np.ndarray
     partida_ataque: float = 0.0  # força presumida de quem não tem jogos
     partida_defesa: float = 0.0
+    desvio_mando: np.ndarray | None = None  # quanto o mando de cada clube foge do global
+
+    def mando_de(self, time: str) -> float:
+        if self.desvio_mando is None or time not in self.times:
+            return self.mando
+        return self.mando + float(self.desvio_mando[self.times.index(time)])
 
     def forcas(self, time: str) -> tuple[float, float]:
         if time in self.times:
@@ -42,7 +51,7 @@ class Modelo:
         ac, dc = self.forcas(casa)
         af, df = self.forcas(fora)
         return (
-            float(np.exp(self.base + ac - df + self.mando)),
+            float(np.exp(self.base + ac - df + self.mando_de(casa))),
             float(np.exp(self.base + af - dc)),
         )
 
@@ -80,11 +89,15 @@ def ajustar(
     priori_defesa: np.ndarray | None = None,
     penalidade: float = PENALIDADE,
     inicial: np.ndarray | None = None,
+    penalidade_mando: float | None = None,
 ) -> np.ndarray:
-    """Máxima verossimilhança ponderada. Devolve [base, mando, rho, ataques, defesas].
+    """Máxima verossimilhança ponderada. Devolve [base, mando, rho, ataques, defesas]
+    e, se `penalidade_mando` for informada, mais o desvio de mando de cada time.
 
     `casa` e `fora` são índices de 0 a n_times - 1.
     """
+    n = n_times
+    por_clube = penalidade_mando is not None
     x, y = np.asarray(gols_casa, float), np.asarray(gols_fora, float)
     pa = np.zeros(n_times) if priori_ataque is None else priori_ataque
     pd_ = np.zeros(n_times) if priori_defesa is None else priori_defesa
@@ -93,8 +106,11 @@ def ajustar(
 
     def perda(v):
         base, mando, rho = v[:3]
-        ataque, defesa = v[3 : 3 + n_times], v[3 + n_times :]
+        ataque, defesa = v[3 : 3 + n], v[3 + n : 3 + 2 * n]
+        desvio = v[3 + 2 * n :]
         log_l = base + mando + ataque[casa] - defesa[fora]
+        if por_clube:
+            log_l = log_l + desvio[casa]
         log_m = base + ataque[fora] - defesa[casa]
         lam, mu = np.exp(log_l), np.exp(log_m)
         tau = np.ones_like(lam)
@@ -123,24 +139,28 @@ def ajustar(
         g[0] = -(dl.sum() + dm.sum())
         g[1] = -dl.sum()
         g[2] = -dr.sum()
+        if por_clube:
+            valor += penalidade_mando * np.sum(desvio**2)
+            g[3 + 2 * n :] = -np.bincount(casa, dl, n) + 2 * penalidade_mando * desvio
         g[3 : 3 + n_times] = -(
             np.bincount(casa, dl, n_times) + np.bincount(fora, dm, n_times)
         ) + 2 * penalidade * (ataque - pa)
-        g[3 + n_times :] = (
+        g[3 + n : 3 + 2 * n] = (
             np.bincount(fora, dl, n_times) + np.bincount(casa, dm, n_times)
         ) + 2 * penalidade * (defesa - pd_)
         return valor, g
 
     if inicial is None:
-        inicial = np.concatenate(([0.0, 0.25, 0.0], pa, pd_))
-    limites = [(-3, 3), (-1, 2), (-0.2, 0.2)] + [(-3, 3)] * (2 * n_times)
+        inicial = np.concatenate(([0.0, 0.25, 0.0], pa, pd_, np.zeros(n if por_clube else 0)))
+    limites = [(-3, 3), (-1, 2), (-0.2, 0.2)] + [(-3, 3)] * (2 * n)
+    limites += [(-1, 1)] * (n if por_clube else 0)
     v = minimize(perda, inicial, jac=True, method="L-BFGS-B", bounds=limites).x
     # Sem penalidade, base e forças não são únicas: centraliza em zero
     if penalidade == 0:
-        media_a, media_d = v[3 : 3 + n_times].mean(), v[3 + n_times :].mean()
+        media_a, media_d = v[3 : 3 + n].mean(), v[3 + n : 3 + 2 * n].mean()
         v[0] += media_a - media_d
-        v[3 : 3 + n_times] -= media_a
-        v[3 + n_times :] -= media_d
+        v[3 : 3 + n] -= media_a
+        v[3 + n : 3 + 2 * n] -= media_d
     return v
 
 
@@ -167,8 +187,15 @@ def priori_de_promovidos(jogos: pd.DataFrame) -> tuple[float, float]:
 class Treinador:
     """Refaz o ajuste em várias datas, reaproveitando a solução anterior."""
 
-    def __init__(self, jogos: pd.DataFrame, meia_vida: float, penalidade: float = PENALIDADE):
+    def __init__(
+        self,
+        jogos: pd.DataFrame,
+        meia_vida: float,
+        penalidade: float = PENALIDADE,
+        penalidade_mando: float | None = None,
+    ):
         self.meia_vida, self.penalidade = meia_vida, penalidade
+        self.penalidade_mando = penalidade_mando
         self.times = sorted(set(jogos["casa"]) | set(jogos["fora"]))
         indice = {t: i for i, t in enumerate(self.times)}
         self.jogos = jogos
@@ -180,8 +207,8 @@ class Treinador:
         self.datas = dados["data"].to_numpy("datetime64[D]")
         self._inicial = None
 
-    def modelo(self, corte: pd.Timestamp, temporada: int) -> Modelo:
-        """Modelo com os jogos anteriores a `corte`, para prever a `temporada`."""
+    def _dados(self, corte: pd.Timestamp, temporada: int):
+        """Jogos anteriores ao corte, seus pesos e o ponto de partida das forças."""
         passado = self.jogos[self.jogos["temporada"] < temporada]
         partida_a, partida_d = priori_de_promovidos(passado)
         anteriores = set(passado.loc[passado["temporada"] == temporada - 1, "casa"])
@@ -193,13 +220,40 @@ class Treinador:
         idade = (np.datetime64(corte, "D") - self.datas).astype(float)
         pesos = np.where(idade > 0, 0.5 ** (np.maximum(idade, 0) / self.meia_vida), 0.0)
         usar = pesos >= PESO_MINIMO
-        v = ajustar(
-            self.casa[usar], self.fora[usar], self.gols_casa[usar], self.gols_fora[usar],
-            pesos[usar], len(self.times), pa, pd_, self.penalidade, self._inicial,
+        linhas = [x[usar] for x in (self.casa, self.fora, self.gols_casa, self.gols_fora)]
+        return linhas, pesos[usar], (pa, pd_), (partida_a, partida_d)
+
+    def _ajustar(self, linhas, pesos, prioris, inicial):
+        return ajustar(
+            *linhas, pesos, len(self.times), *prioris, self.penalidade, inicial,
+            self.penalidade_mando,
         )
-        self._inicial = v
+
+    def _modelo(self, v: np.ndarray, partida: tuple) -> Modelo:
         n = len(self.times)
+        desvio = v[3 + 2 * n :] if self.penalidade_mando is not None else None
         return Modelo(
-            self.times, float(v[0]), float(v[1]), float(v[2]), v[3 : 3 + n], v[3 + n :],
-            partida_a, partida_d,
+            self.times, float(v[0]), float(v[1]), float(v[2]), v[3 : 3 + n], v[3 + n : 3 + 2 * n],
+            *partida, desvio,
         )
+
+    def modelo(self, corte: pd.Timestamp, temporada: int) -> Modelo:
+        """Modelo com os jogos anteriores a `corte`, para prever a `temporada`."""
+        linhas, pesos, prioris, partida = self._dados(corte, temporada)
+        self._inicial = self._ajustar(linhas, pesos, prioris, self._inicial)
+        return self._modelo(self._inicial, partida)
+
+    def amostras(
+        self, corte: pd.Timestamp, temporada: int, quantas: int = AMOSTRAS_BOOTSTRAP,
+        semente: int = 2026,
+    ) -> list[Modelo]:
+        """Bootstrap: refaz o ajuste sorteando os jogos (com reposição)."""
+        linhas, pesos, prioris, partida = self._dados(corte, temporada)
+        central = self._ajustar(linhas, pesos, prioris, self._inicial)
+        sorteador = np.random.default_rng(semente)
+        total = len(pesos)
+        saida = []
+        for _ in range(quantas):
+            vezes = np.bincount(sorteador.integers(0, total, total), minlength=total)
+            saida.append(self._modelo(self._ajustar(linhas, pesos * vezes, prioris, central), partida))
+        return saida
