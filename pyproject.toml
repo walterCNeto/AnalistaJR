@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "analistajr"
+version = "0.1.0"
+description = "Dados abertos de futebol para estudar tática, projeções e mercado"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "statsbombpy",
+    "kloppy",
+    "requests",
+    "pandas",
+    "pyarrow",
+    "duckdb",
+    "python-dotenv",
+    "streamlit",
+    "mplsoccer",
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

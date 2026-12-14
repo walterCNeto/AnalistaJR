@@ -1,0 +1,35 @@
+"""Configuração: chaves (lidas do .env) e pastas de dados."""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+RAIZ = Path(__file__).resolve().parents[2]
+load_dotenv(RAIZ / ".env")
+
+
+@dataclass(frozen=True)
+class Caminhos:
+    dados: Path
+
+    @property
+    def raw(self) -> Path:
+        return self.dados / "raw"
+
+    @property
+    def bronze(self) -> Path:
+        return self.dados / "bronze"
+
+    @property
+    def banco(self) -> Path:
+        return self.dados / "analistajr.duckdb"
+
+
+def caminhos_padrao() -> Caminhos:
+    return Caminhos(RAIZ / "data")
+
+
+def chave_football_data() -> str | None:
+    return os.getenv("FOOTBALL_DATA_KEY") or None
