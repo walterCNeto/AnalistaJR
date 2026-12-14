@@ -28,6 +28,16 @@ class Caminhos:
         return self.dados / "manual"
 
     @property
+    def entidades(self) -> Path:
+        """Resultado do cruzamento de entidades (recriado por `entidades`)."""
+        return self.dados / "entidades"
+
+    @property
+    def mapeamentos(self) -> Path:
+        """Correções manuais (no git) e listas de pendências."""
+        return self.dados / "mapeamentos"
+
+    @property
     def banco(self) -> Path:
         return self.dados / "analistajr.duckdb"
 

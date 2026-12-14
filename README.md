@@ -57,6 +57,13 @@ python -m analistajr fisico --partida 1886347
 # Recriar as tabelas (a coleta já faz isso sozinha)
 python -m analistajr warehouse
 
+# Mercado: lê os CSV de data/manual/transfermarkt/ (não baixa nada)
+python -m analistajr coletar transfermarkt
+# Técnicos, árbitros e dirigentes
+python -m analistajr coletar wikidata
+# Cruzar clubes e jogadores entre as fontes (rode depois das coletas)
+python -m analistajr entidades
+
 # Abrir o app
 streamlit run app/Home.py
 ```
@@ -83,6 +90,13 @@ celular na mesma rede Wi-Fi. Qualquer pessoa nessa rede consegue abrir o app.
 | `fato_scout_cartola` | um atleta em uma rodada do Cartola |
 | `fato_tracking_resumo` | um jogador em uma partida, com as métricas físicas |
 | `fato_mapa_calor` | uma célula do campo (grade 21 x 14) de um jogador em uma partida |
+| `dim_jogador_mercado`, `dim_clube_mercado`, `dim_selecao`, `dim_competicao` | cadastros do transfermarkt-datasets |
+| `fato_valor_mercado` | o valor de um jogador em uma data |
+| `fato_transferencia`, `fato_aparicao` | uma transferência; um jogador em uma partida |
+| `fato_tecnico`, `fato_dirigente`, `dim_arbitro` | pessoas, do Wikidata |
+| `dim_clube_canonico`, `dim_jogador_canonico` | um clube ou jogador, juntando as fontes |
+| `mapa_clube`, `mapa_jogador` | de (fonte, id) para `id_analistajr` |
+| `coleta` (tabela) | data de coleta de cada dado |
 
 As posições quadro a quadro não entram no DuckDB: ficam em
 `data/bronze/<fonte>/tracking/partida_id=<id>/`.
@@ -96,15 +110,18 @@ Os limiares são constantes no início de `src/analistajr/fisico.py`.
 | Distância | soma dos deslocamentos, com a velocidade suavizada por média móvel de 0,7 s |
 | Alta intensidade / sprint | distância percorrida acima de 19,8 km/h / 25,2 km/h |
 | Número de sprints | vezes em que ficou 1 s ou mais acima de 25,2 km/h |
-| Velocidade máxima | só onde a câmera viu o jogador (posição não estimada) |
+| Velocidade máxima | só onde a câmera viu o jogador (posição não extrapolada); acima de 36 km/h é marcada como **suspeita** |
+| Velocidade P99 | velocidade superada em só 1% dos instantes vistos; menos sensível a picos falsos |
+| % do tempo extrapolado | parte do tempo em que a posição foi calculada por um modelo, não observada |
 | Picos impossíveis | acima de 12 m/s (43,2 km/h) são descartados |
 | Buracos nos dados | até 3 min, a distância é preenchida em linha reta (um mínimo); acima de 1 s não contam para sprint nem velocidade |
 | Minutos | tempo de jogo com acréscimos (por isso passa de 90) |
 
 Todos os times aparecem atacando da esquerda para a direita, num campo de 105 x 68 m.
 
-**Atenção ao contar:** cada fonte tem seus próprios IDs e nomes, que ainda não são
-cruzados. O mesmo jogo pode aparecer em mais de uma fonte, então filtre por `fonte`.
+**Atenção ao contar:** o mesmo jogo pode aparecer em mais de uma fonte, então filtre
+por `fonte`. Para juntar fontes, use `id_analistajr` (preenchido por `entidades`); ele
+não cobre todos os jogadores, veja [docs/FONTES.md](docs/FONTES.md).
 
 Nos placares, a prorrogação conta e a disputa de pênaltis fica em colunas separadas.
 
@@ -119,6 +136,8 @@ Nos placares, a prorrogação conta e a disputa de pênaltis fica em colunas sep
 | [SkillCorner Open Data](https://github.com/SkillCorner/opendata) | tracking de transmissão da A-League 2024/25 | MIT; a SkillCorner pede crédito |
 | [Metrica Sports](https://github.com/metrica-sports/sample-data) | 3 jogos anônimos de amostra | sem licença formal; pede uso responsável e citação da fonte |
 | PFF FC | tracking da Copa 2022 (colocado à mão) | termos aceitos ao pedir o pacote; não redistribuir |
+| [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets) | jogadores, valores, transferências, partidas | CC0; derivado do Transfermarkt, rever os termos antes de republicar |
+| [Wikidata](https://www.wikidata.org/) | técnicos, árbitros, presidentes | CC0 |
 
 ### Atribuição da StatsBomb (obrigatória)
 
@@ -135,9 +154,8 @@ o logotipo ainda precisa ser incluído antes de publicar algo.
   aberta. Por isso não há distância percorrida, velocidade nem mapa de calor de
   jogos brasileiros.
 - **Eventos lance a lance do Brasileirão**: nenhuma das fontes desta fase entrega.
-- **Empresários** fora do que existe no
-  [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets)
-  (fase 3, ainda não implementada).
+- **Empresários** fora do que existe no transfermarkt-datasets.
+- **Valor de mercado da Série B**: o conjunto só cobre a Série A.
 - Este projeto **não raspa o Transfermarkt** nem sites cujos termos proíbem isso.
 
 ## Testes

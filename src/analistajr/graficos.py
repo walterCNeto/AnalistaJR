@@ -1,5 +1,7 @@
 """Desenhos de campo e formatação de números."""
 
+from numbers import Integral
+
 import numpy as np
 import pandas as pd
 from mplsoccer import Pitch, VerticalPitch
@@ -11,8 +13,12 @@ COR_CERTO = "#1f77b4"
 COR_ERRADO = "#e66101"
 
 
-def formatar(valor: float) -> str:
-    """Número com 3 casas decimais e vírgula, como em português."""
+def formatar(valor) -> str:
+    """Contagens saem inteiras; métricas contínuas, com 3 casas e vírgula."""
+    if pd.isna(valor):
+        return "—"
+    if isinstance(valor, (Integral, np.bool_)):
+        return str(int(valor))
     return f"{valor:.3f}".replace(".", ",")
 
 

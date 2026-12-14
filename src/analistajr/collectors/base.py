@@ -68,7 +68,8 @@ class Collector:
         """
         arquivo = self.caminhos.raw / self.fonte / f"{nome}.json"
         if not self.atualizar and arquivo.exists():
-            idade = time.time() - arquivo.stat().st_mtime
+            # No Windows o relógio do arquivo pode estar um pouco à frente: sem idade negativa
+            idade = max(0.0, time.time() - arquivo.stat().st_mtime)
             if validade is None or idade < validade:
                 try:
                     return json.loads(arquivo.read_bytes())

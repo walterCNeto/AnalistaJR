@@ -1,4 +1,7 @@
-/data/
+/data/*
+# Só as correções manuais do cruzamento vão para o git
+!/data/mapeamentos/
+/data/mapeamentos/pendentes_*.csv
 .env
 __pycache__/
 *.pyc

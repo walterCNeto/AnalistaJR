@@ -27,6 +27,9 @@ JANELA_SUAVIZACAO_S = 0.7
 LACUNA_MAXIMA_S = 180.0
 # Só buracos curtos contam para alta intensidade, sprint e velocidade máxima
 LACUNA_CURTA_S = 1.0
+# Acima disto a velocidade máxima é marcada como suspeita: é mais do que os jogadores
+# mais rápidos atingem em jogo, então tende a ser erro de rastreamento
+VELOCIDADE_SUSPEITA_KMH = 36.0
 # A velocidade máxima é um pico isolado, muito sensível a erro: só vale onde a
 # posição foi de fato vista (detectado) em toda a janela de suavização
 
@@ -94,7 +97,7 @@ def _medir_trecho(
         "alta": float(passo[alta].sum()),
         "sprint": float(passo[sprint].sum()),
         "sprints": sum(1 for n in _trechos_verdadeiros(sprint) if n * dt >= minimo),
-        "vel_max": float(intensa[janela_vista.to_numpy()].max(initial=0.0)),
+        "vel_vistas": intensa[janela_vista.to_numpy()],
         "amostras": len(grade),
     }
 
@@ -150,6 +153,9 @@ def calcular(quadros: pd.DataFrame, elenco: pd.DataFrame) -> tuple[list[dict], l
                 trechos.append(
                     _medir_trecho(t[indices], x[indices], y[indices], visto[indices], dt)
                 )
+        vistas = np.concatenate([tr.pop("vel_vistas") for tr in trechos])
+        vel_max = float(vistas.max(initial=0.0)) * 3.6
+        vel_p99 = float(np.percentile(vistas, 99)) * 3.6 if len(vistas) else 0.0
         total = {chave: sum(tr[chave] for tr in trechos) for chave in trechos[0]}
         detectados = int((grupo["detectado"] != False).sum())  # noqa: E712 (vazio = detectado)
         ficha = fichas.loc[jogador_id]
@@ -173,7 +179,9 @@ def calcular(quadros: pd.DataFrame, elenco: pd.DataFrame) -> tuple[list[dict], l
                 "distancia_alta_km": total["alta"] / 1000,
                 "distancia_sprint_km": total["sprint"] / 1000,
                 "sprints": int(total["sprints"]),
-                "vel_max_kmh": max(tr["vel_max"] for tr in trechos) * 3.6,
+                "vel_max_kmh": vel_max,
+                "vel_p99_kmh": vel_p99,
+                "vel_suspeita": vel_max > VELOCIDADE_SUSPEITA_KMH,
                 "x_medio": float(grupo["x"].mean()),
                 "y_medio": float(grupo["y"].mean()),
                 "pct_estimado": max(0.0, 100 * (1 - detectados / total["amostras"])),

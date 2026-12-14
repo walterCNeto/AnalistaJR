@@ -16,6 +16,7 @@ dependencies = [
     "pandas",
     "pyarrow",
     "duckdb",
+    "rapidfuzz",
     "python-dotenv",
     "streamlit",
     "mplsoccer",

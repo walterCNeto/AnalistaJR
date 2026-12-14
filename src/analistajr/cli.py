@@ -1,9 +1,9 @@
-"""Linha de comando: python -m analistajr coletar <fonte> | fisico | warehouse."""
+"""Linha de comando: python -m analistajr coletar <fonte> | fisico | entidades | warehouse."""
 
 import argparse
 import sys
 
-from analistajr import fisico, warehouse
+from analistajr import entidades, fisico, warehouse
 from analistajr.collectors import (
     CartolaCollector,
     ErroColeta,
@@ -15,9 +15,19 @@ from analistajr.collectors.football_data import COMPETICOES
 from analistajr.collectors.metrica import MetricaCollector
 from analistajr.collectors.pff import PFFCollector
 from analistajr.collectors.skillcorner import SkillCornerCollector
+from analistajr.collectors.transfermarkt import TransfermarktCollector
+from analistajr.collectors.wikidata import WikidataCollector
 from analistajr.graficos import formatar
 
-FONTES = ("statsbomb", "football-data", "cartola", "openfootball", *fisico.FONTES_TRACKING)
+FONTES = (
+    "statsbomb",
+    "football-data",
+    "cartola",
+    "openfootball",
+    *fisico.FONTES_TRACKING,
+    "transfermarkt",
+    "wikidata",
+)
 
 
 def criar_parser() -> argparse.ArgumentParser:
@@ -44,6 +54,7 @@ def criar_parser() -> argparse.ArgumentParser:
     metricas.add_argument("--partida", required=True)
     metricas.add_argument("--fonte", choices=fisico.FONTES_TRACKING)
 
+    comandos.add_parser("entidades", help="cruza clubes e jogadores entre as fontes")
     comandos.add_parser("warehouse", help="recria as tabelas no DuckDB")
     return parser
 
@@ -58,6 +69,10 @@ def _numero(valor: str | None, nome: str) -> int | None:
 
 def executar_coleta(args: argparse.Namespace) -> dict[str, int]:
     opcoes = {"atualizar": args.atualizar}
+    if args.fonte == "transfermarkt":
+        return TransfermarktCollector(**opcoes).coletar()
+    if args.fonte == "wikidata":
+        return WikidataCollector(**opcoes).coletar()
     if args.fonte == "skillcorner":
         return SkillCornerCollector(**opcoes).coletar(args.partida, args.todas)
     if args.fonte == "metrica":
@@ -90,12 +105,37 @@ def imprimir_fisico(resumo: list[dict]) -> None:
         ("distancia_sprint_km", ">25,2 km"),
         ("sprints", "sprints"),
         ("vel_max_kmh", "máx km/h"),
-        ("pct_estimado", "% estim."),
+        ("vel_p99_kmh", "P99 km/h"),
+        ("pct_estimado", "% extrap."),
     )
     print(f"{'jogador':<24}{'time':<26}" + "".join(f"{rotulo:>10}" for _, rotulo in colunas))
     for linha in resumo:
         valores = "".join(f"{formatar(linha[c]):>10}" for c, _ in colunas)
-        print(f"{linha['jogador'][:23]:<24}{str(linha['clube'])[:25]:<26}{valores}")
+        alerta = "  velocidade máxima suspeita" if linha["vel_suspeita"] else ""
+        print(f"{linha['jogador'][:23]:<24}{str(linha['clube'])[:25]:<26}{valores}{alerta}")
+
+
+def imprimir_entidades(relatorio: dict) -> None:
+    titulos = {
+        "brasileirao_2026": "Clubes do Brasileirão 2026",
+        "clubes": "Clubes (todos)",
+        "selecoes": "Seleções",
+        "jogadores": "Jogadores",
+    }
+    for chave, titulo in titulos.items():
+        print(f"\n{titulo}: taxa = em comum / menor das duas fontes")
+        print(f"  {'par de fontes':<34}{'n A':>8}{'n B':>8}{'comum':>8}{'taxa':>8}")
+        for linha in relatorio[chave]:
+            par = f"{linha['fonte_a']} x {linha['fonte_b']}"
+            print(
+                f"  {par:<34}{linha['n_a']:>8}{linha['n_b']:>8}{linha['cruzados']:>8}"
+                f"{formatar(float(linha['taxa'])):>8}"
+            )
+    print(
+        f"\nNão cruzados: {relatorio['pendentes_clubes']} clubes/seleções e "
+        f"{relatorio['pendentes_jogadores']} jogadores (sem contar o transfermarkt). "
+        "Listas em data/mapeamentos/pendentes_*.csv."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -110,6 +150,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {tabela}: {quantidade} linhas")
         elif args.comando == "fisico":
             imprimir_fisico(fisico.processar_partida(args.partida, fonte=args.fonte)[0])
+        elif args.comando == "entidades":
+            imprimir_entidades(entidades.executar())
+            return 0
         print("Tabelas no DuckDB:")
         for view, quantidade in warehouse.construir().items():
             print(f"  {view}: {quantidade} linhas")

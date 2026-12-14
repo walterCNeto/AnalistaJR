@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 import requests
 from conftest import Resposta
@@ -73,4 +74,8 @@ def test_respeita_intervalo_entre_requisicoes(criar):
 
 def test_numeros_com_tres_casas():
     assert formatar(85.12345) == "85,123"
-    assert formatar(7) == "7,000"
+    assert formatar(7.0) == "7,000"
+    # Contagens (sprints, gols...) saem inteiras
+    assert formatar(7) == "7"
+    assert formatar(np.int64(12)) == "12"
+    assert formatar(None) == formatar(float("nan")) == "—"

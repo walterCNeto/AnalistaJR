@@ -21,14 +21,12 @@ def test_junta_as_quatro_fontes(criar, caminhos):
     criar(OpenFootballCollector, rotas_openfootball())[0].coletar("br.1", "2026")
 
     contagens = warehouse.construir(caminhos)
-    assert contagens == {
+    assert contagens == dict.fromkeys(warehouse.VIEWS, 0) | {
         "dim_clube": 7,
         "dim_jogador": 4,
         "fato_partida": 5,
         "fato_evento": 6,
         "fato_scout_cartola": 2,
-        "fato_tracking_resumo": 0,
-        "fato_mapa_calor": 0,
     }
     # Rodar de novo não duplica nada
     criar(StatsBombCollector, rotas_statsbomb())[0].coletar(43, 106)

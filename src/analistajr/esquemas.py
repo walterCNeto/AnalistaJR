@@ -65,6 +65,7 @@ ESQUEMAS = {
             ("nome", TEXTO),
             ("sigla", TEXTO),
             ("pais", TEXTO),
+            ("tipo", TEXTO),  # "clube" ou "selecao"; vazio quando a fonte não diz
         ]
     ),
     "jogadores": pa.schema(
@@ -139,6 +140,8 @@ ESQUEMAS = {
             ("distancia_sprint_km", DECIMAL),
             ("sprints", INTEIRO),
             ("vel_max_kmh", DECIMAL),
+            ("vel_p99_kmh", DECIMAL),
+            ("vel_suspeita", LOGICO),
             ("x_medio", DECIMAL),
             ("y_medio", DECIMAL),
             ("pct_estimado", DECIMAL),
@@ -168,5 +171,152 @@ ESQUEMAS = {
             ("entrou_em_campo", LOGICO),
         ]
         + [(coluna, INTEIRO) for coluna in SCOUTS.values()]
+    ),
+    # Mercado (fase 3, transfermarkt-datasets)
+    "jogadores_mercado": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("jogador_id", TEXTO),
+            ("nome", TEXTO),
+            ("nome_completo", TEXTO),
+            ("data_nascimento", DATA),
+            ("nacionalidade", TEXTO),
+            ("pais_nascimento", TEXTO),
+            ("posicao", TEXTO),
+            ("posicao_detalhada", TEXTO),
+            ("pe", TEXTO),
+            ("altura_cm", INTEIRO),
+            ("clube_id", TEXTO),
+            ("clube", TEXTO),
+            ("competicao_clube_id", TEXTO),
+            ("ultima_temporada", INTEIRO),
+            ("contrato_ate", DATA),
+            ("empresario", TEXTO),
+            ("valor_mercado_eur", INTEIRO),
+            ("maior_valor_eur", INTEIRO),
+        ]
+    ),
+    "clubes_mercado": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("clube_id", TEXTO),
+            ("nome", TEXTO),
+            ("competicao_id", TEXTO),
+            ("ultima_temporada", INTEIRO),
+            ("estadio", TEXTO),
+        ]
+    ),
+    "selecoes": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("clube_id", TEXTO),
+            ("nome", TEXTO),
+            ("pais", TEXTO),
+            ("confederacao", TEXTO),
+            ("ranking_fifa", INTEIRO),
+            ("valor_mercado_eur", INTEIRO),
+        ]
+    ),
+    "competicoes": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("competicao_id", TEXTO),
+            ("nome", TEXTO),
+            ("tipo", TEXTO),
+            ("subtipo", TEXTO),
+            ("pais", TEXTO),
+            ("confederacao", TEXTO),
+        ]
+    ),
+    "valores_mercado": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("jogador_id", TEXTO),
+            ("data", DATA),
+            ("valor_eur", INTEIRO),
+            ("clube_id", TEXTO),
+            ("clube", TEXTO),
+            ("competicao_clube_id", TEXTO),
+        ]
+    ),
+    "transferencias": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("jogador_id", TEXTO),
+            ("jogador", TEXTO),
+            ("data", DATA),
+            ("temporada", TEXTO),
+            ("clube_origem_id", TEXTO),
+            ("clube_origem", TEXTO),
+            ("clube_destino_id", TEXTO),
+            ("clube_destino", TEXTO),
+            ("valor_transferencia_eur", DECIMAL),
+            ("valor_mercado_eur", DECIMAL),
+        ]
+    ),
+    "aparicoes": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("partida_id", TEXTO),
+            ("jogador_id", TEXTO),
+            ("clube_id", TEXTO),
+            ("data", DATA),
+            ("competicao_id", TEXTO),
+            ("gols", INTEIRO),
+            ("assistencias", INTEIRO),
+            ("cartoes_amarelos", INTEIRO),
+            ("cartoes_vermelhos", INTEIRO),
+            ("minutos", INTEIRO),
+        ]
+    ),
+    # Pessoas (fase 3, Wikidata)
+    "clubes_brasil_tm": pa.schema(
+        [("fonte", TEXTO), ("clube_id_transfermarkt", TEXTO), ("wikidata_id", TEXTO), ("nome", TEXTO)]
+    ),
+    "clubes_wikidata": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("clube_id", TEXTO),
+            ("nome", TEXTO),
+            ("tipo", TEXTO),
+            ("clube_id_transfermarkt", TEXTO),
+        ]
+    ),
+    "tecnicos": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("equipe_id", TEXTO),
+            ("equipe", TEXTO),
+            ("tipo_equipe", TEXTO),
+            ("pessoa_id", TEXTO),
+            ("pessoa", TEXTO),
+            ("funcao", TEXTO),
+            ("inicio", DATA),
+            ("fim", DATA),
+        ]
+    ),
+    "dirigentes": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("equipe_id", TEXTO),
+            ("equipe", TEXTO),
+            ("tipo_equipe", TEXTO),
+            ("pessoa_id", TEXTO),
+            ("pessoa", TEXTO),
+            ("funcao", TEXTO),
+            ("inicio", DATA),
+            ("fim", DATA),
+        ]
+    ),
+    "arbitros": pa.schema(
+        [
+            ("fonte", TEXTO),
+            ("pessoa_id", TEXTO),
+            ("nome", TEXTO),
+            ("nacionalidade", TEXTO),
+            ("data_nascimento", DATA),
+            ("fifa", LOGICO),
+            ("brasileiro", LOGICO),
+        ]
     ),
 }

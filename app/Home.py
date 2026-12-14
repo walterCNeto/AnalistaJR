@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import streamlit as st
 
 from analistajr.config import caminhos_padrao
+from analistajr.consultas import legenda_coleta
 from analistajr.graficos import formatar, mapa_de_passes
 
 st.set_page_config(page_title="AnalistaJR", page_icon="⚽", layout="centered")
@@ -84,3 +85,4 @@ st.caption(
     "O time escolhido ataca de baixo para cima. "
     "Fonte dos dados: **StatsBomb** (StatsBomb Open Data)."
 )
+legenda_coleta(["statsbomb"])

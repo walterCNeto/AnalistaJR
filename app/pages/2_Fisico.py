@@ -5,7 +5,9 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
+from analistajr import fisico
 from analistajr.config import caminhos_padrao
+from analistajr.consultas import legenda_coleta
 from analistajr.graficos import formacao_media, formatar, mapa_de_calor
 
 st.set_page_config(page_title="AnalistaJR · Físico", page_icon="🏃", layout="wide")
@@ -17,7 +19,24 @@ METRICAS = {
     "distancia_sprint_km": "Sprint, >25,2 km/h (km)",
     "sprints": "Sprints (1 s ou mais)",
     "vel_max_kmh": "Velocidade máxima (km/h)",
-    "pct_estimado": "Tempo com posição estimada (%)",
+    "vel_p99_kmh": "Velocidade P99 (km/h)",
+    "pct_estimado": "% do tempo extrapolado",
+}
+AJUDA = {
+    "vel_max_kmh": (
+        "O instante mais rápido do jogador. É um único pico, sensível a erro de rastreamento: "
+        f"acima de {fisico.VELOCIDADE_SUSPEITA_KMH:.0f} km/h aparece como suspeita."
+    ),
+    "vel_p99_kmh": (
+        "99% dos instantes em que o jogador foi visto ficaram abaixo desta velocidade. "
+        "Ignora picos isolados, por isso é mais confiável que a máxima."
+    ),
+    "pct_estimado": (
+        "Parte do tempo em que o jogador estava fora do quadro da câmera e a posição foi "
+        "calculada por um modelo, não observada. O tracking de transmissão vê melhor quem "
+        "está perto da bola: quem fica longe dela (como os goleiros) tem mais extrapolação, "
+        "e distâncias e sprints desses trechos podem sair para mais ou para menos."
+    ),
 }
 FONTES = {
     "skillcorner": "SkillCorner (tracking de transmissão, A-League)",
@@ -47,7 +66,12 @@ def tabela(linhas: pd.DataFrame) -> pd.DataFrame:
     saida = pd.DataFrame({"Jogador": linhas["jogador"], "Time": linhas["clube"]})
     for coluna, rotulo in METRICAS.items():
         saida[rotulo] = linhas[coluna].map(formatar)
+    saida["Máxima suspeita?"] = linhas["vel_suspeita"].map(lambda s: "suspeita" if s == True else "")
     return saida
+
+
+def ajuda_das_colunas() -> dict:
+    return {METRICAS[c]: st.column_config.Column(help=texto) for c, texto in AJUDA.items()}
 
 
 st.title("🏃 Físico e posicionamento")
@@ -80,8 +104,8 @@ if fonte in DE_TRANSMISSAO:
     st.warning(
         "**Atenção: tracking de transmissão.** Quem sai do enquadramento da câmera tem a "
         "posição estimada por um modelo, e há trechos sem dados (replays, bola parada). "
-        "Distâncias, sprints e velocidades têm viés: compare com cautela. A última coluna "
-        "mostra quanto do tempo de cada jogador foi estimado."
+        "Distâncias, sprints e velocidades têm viés: compare com cautela. A coluna "
+        "“% do tempo extrapolado” mostra quanto do tempo de cada jogador não foi visto."
     )
 
 resumo = consultar(
@@ -111,7 +135,16 @@ with aba_jogador:
     ficha = por_id.loc[jogador]
     colunas = st.columns(3)
     for numero, (coluna, rotulo) in enumerate(METRICAS.items()):
-        colunas[numero % 3].metric(rotulo, formatar(ficha[coluna]))
+        colunas[numero % 3].metric(rotulo, formatar(ficha[coluna]), help=AJUDA.get(coluna))
+    if ficha["vel_suspeita"] == True:  # noqa: E712
+        st.warning(
+            f"Velocidade máxima **suspeita** (acima de {fisico.VELOCIDADE_SUSPEITA_KMH:.0f} km/h): "
+            "provável erro de rastreamento. Prefira a velocidade P99."
+        )
+    st.caption(
+        "A velocidade máxima é o pico de um instante; a P99 é a velocidade que o jogador só "
+        "superou em 1% do tempo em que foi visto."
+    )
     mostrar(mapa_de_calor(calor[calor["jogador_id"] == jogador]))
     st.caption("Mapa de calor: onde o jogador passou o tempo. O time ataca da esquerda para a direita.")
 
@@ -122,7 +155,10 @@ with aba_ranking:
         format_func=METRICAS.get,
     )
     st.dataframe(
-        tabela(resumo.sort_values(ordem, ascending=False)), hide_index=True, width="stretch"
+        tabela(resumo.sort_values(ordem, ascending=False)),
+        hide_index=True,
+        width="stretch",
+        column_config=ajuda_das_colunas(),
     )
 
 with aba_comparar:
@@ -178,3 +214,4 @@ creditos = {
     "pff": "Fonte dos dados: **PFF FC**.",
 }
 st.caption(creditos.get(fonte, ""))
+legenda_coleta([fonte])
